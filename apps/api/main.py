@@ -29,8 +29,9 @@ from apps.api.routers import (
     plans,
     projects,
     runners,
+    runs,
 )
-from apps.api.settings import Settings, get_settings
+from apps.api.settings import Settings, check_production, get_settings
 from apps.api.storage import ObjectStore, S3ObjectStore
 from apps.api.trackers import TrackerFactory, tracker_factory
 
@@ -131,6 +132,7 @@ def create_app(
     )
     if session_factory is None and settings.database_url:
         session_factory = make_session_factory(make_engine(settings.database_url))
+    check_production(settings)
     app.state.session_factory = session_factory
     app.state.jwt_signer = jwt_signer or _signer(settings)
     app.state.object_store = object_store or _store(settings)
@@ -179,6 +181,7 @@ def create_app(
     app.include_router(bugs.router, prefix=API_PREFIX)
     app.include_router(learning.router, prefix=API_PREFIX)
     app.include_router(runners.router, prefix=API_PREFIX)
+    app.include_router(runs.router, prefix=API_PREFIX)
 
     @app.get(f"{API_PREFIX}/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
