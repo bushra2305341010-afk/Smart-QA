@@ -105,7 +105,7 @@ def test_no_parsable_source_fails_the_stage(setup, app) -> None:  # type: ignore
     client, store, pid, puid = setup
     client.post(
         f"{V1}/projects/{pid}/sources",
-        json={"kind": "repo", "uri": "git@x:y.git", "sha256": "a" * 64},
+        json={"kind": "pdf", "uri": "s3://never-uploaded.pdf", "sha256": "a" * 64},
     )
     client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "start"})
     handle_ingest_job(app, store, {"project_id": str(puid)})
@@ -137,3 +137,93 @@ def test_upload_errors(setup, monkeypatch, app) -> None:  # type: ignore[no-unty
     res = nostore.post(f"{V1}/projects/{pid}/sources/upload", files={"file": ("a.md", b"x")},
                        headers={"X-CSRF-Token": nostore.cookies.get("saq_csrf") or ""})  # fmt: skip
     assert res.status_code == 503
+
+
+def test_repo_source_end_to_end(setup, app, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from apps.workers.ingest import GitOptions
+    from tests.workers.test_git_import import make_repo
+
+    client, store, pid, puid = setup
+    origin = make_repo(tmp_path)
+    bad = client.post(f"{V1}/projects/{pid}/sources/repo", json={"url": "http://github.com/a/b"})
+    assert bad.status_code == 400 and bad.json()["error"]["details"] == {"field": "url"}
+    ok = client.post(
+        f"{V1}/projects/{pid}/sources/repo",
+        json={"url": "https://github.com/acme/shop.git", "ref": "main"},
+    )
+    assert ok.status_code == 201 and ok.json()["uri"] == "https://github.com/acme/shop.git#main"
+    # A local repository stands in for the remote one (no network in tests).
+    with project_session(app, puid) as s:
+        src = s.get_one(Source, ids.decode("src", ok.json()["id"]))
+        src.uri = f"file://{origin}#release"
+    client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "start"})
+    handle_ingest_job(app, store, {"project_id": str(puid)}, GitOptions(protocols=("file",)))
+    [repo] = client.get(f"{V1}/projects/{pid}/sources").json()["items"]
+    assert repo["status"] == "ready" and len(repo["sha256"]) == 64
+    chunks = client.get(f"{V1}/projects/{pid}/sources/{repo['id']}/chunks").json()["items"]
+    text = "\n".join(c["text"] for c in chunks)
+    assert "Endpoint: POST /orders (api/orders.py:1)" in text
+    assert (
+        "Field: email <input> (required=true)" in text and "Coupons expire after 30 days." in text
+    )
+
+
+def test_repo_with_disallowed_protocol_is_flagged(setup, app, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client, store, pid, puid = setup
+    client.post(
+        f"{V1}/projects/{pid}/sources",
+        json={"kind": "repo", "uri": "file:///etc", "sha256": "b" * 64},
+    )
+    client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "start"})
+    handle_ingest_job(app, store, {"project_id": str(puid)})  # default: https only
+    [src] = client.get(f"{V1}/projects/{pid}/sources").json()["items"]
+    assert src["status"] == "failed" and "Only https" in src["error"]
+
+
+class KeywordEmbedder:
+    """Deterministic test embedder: one dimension per keyword."""
+
+    WORDS = ("password", "coupon", "refund")
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+
+    def embed(self, texts):  # type: ignore[no-untyped-def]
+        from packages.citations.embed import DIMENSIONS, EmbeddingError
+
+        if self.fail:
+            raise EmbeddingError("server down")
+        out = []
+        for t in texts:
+            v = [0.0] * DIMENSIONS
+            for i, w in enumerate(self.WORDS):
+                v[i] = float(t.lower().count(w)) + 0.01
+            out.append(v)
+        return out
+
+
+def test_embeddings_and_retrieval(setup, app) -> None:  # type: ignore[no-untyped-def]
+    from apps.api.db.retrieval import similar_chunks
+
+    client, store, pid, puid = setup
+    doc = (
+        b"# Rules\n\nPassword must be 8 to 64 characters.\n\n"
+        + b"x " * 700
+        + b"\n\nA coupon expires after 30 days.\n"
+    )
+    _upload(client, pid, "rules.md", doc)
+    client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "start"})
+    handle_ingest_job(app, store, {"project_id": str(puid)}, embedder=KeywordEmbedder())
+    query = KeywordEmbedder().embed(["coupon"])[0]
+    with project_session(app, puid) as s:
+        [(best, distance), *_] = similar_chunks(s, query, k=3)
+        assert "coupon" in best.text and distance < 0.1
+
+
+def test_embedding_failure_keeps_the_source_ready(setup, app) -> None:  # type: ignore[no-untyped-def]
+    client, store, pid, puid = setup
+    _upload(client, pid, "rules.md", b"Refunds take 5 days.\n")
+    client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "start"})
+    handle_ingest_job(app, store, {"project_id": str(puid)}, embedder=KeywordEmbedder(fail=True))
+    [src] = client.get(f"{V1}/projects/{pid}/sources").json()["items"]
+    assert src["status"] == "ready" and src["error"] == "Embeddings skipped: server down"
