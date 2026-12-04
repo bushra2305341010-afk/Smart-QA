@@ -70,7 +70,7 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 | GET | `/projects/{id}/sources/{sid}/chunks` | Viewer+ | Chunks with offsets |
 | POST | `/projects/{id}/environments` | QA Lead+ | Add env (url, kind, safe flags); `kind=production` needs Owner; base URL host is added to `allowed_hosts` |
 | GET | `/projects/{id}/environments` | Viewer+ | Environments |
-| POST | `/projects/{id}/identities` | QA Lead+ | Add test identity (stored in vault, write-only) |
+| POST | `/projects/{id}/identities` | QA Lead+ | Add test identity: `{env_id, role_name, secret_ref}` where `secret_ref` is `vault:<name>` (runner vault, T-203) or `env:<name>`; the value never reaches the API |
 | GET | `/projects/{id}/data-sharing` | Viewer+ | What leaves the machine under current model policy |
 
 ### Understanding (graph)
@@ -99,10 +99,11 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 ### Runs, verdicts, bugs
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| POST | `/projects/{id}/runs` | Tester+ | Start run (`env_id`, `scope`) → 202 |
-| GET | `/runs/{id}` | Viewer+ | Status, counts, verdicts |
-| GET | `/runs/{id}/results` | Viewer+ | Per-case results |
-| GET | `/results/{id}/evidence` | Viewer+ | Signed evidence URLs + hashes |
+| POST | `/projects/{id}/runs` | Tester+ (`run.start`) | Regression run once the pipeline is `done`: `{env_id?, journeys[], source}` → 202 `{stage: compile, status: queued}`; `source: mcp` needs `settings.mcp.allow_runs` |
+| GET | `/projects/{id}/runs` | Viewer+ | Runs, newest first (paged) |
+| GET | `/projects/{id}/runs/{run}` | Viewer+ | Status, totals and one row per case: latest attempt, verdict, rule, confidence level, failure, blocked signal, evidence hashes |
+| GET | `/projects/{id}/evidence/{sha256}` | Viewer+ | Evidence bytes (only if this project references the hash) |
+| GET | `/projects/{id}/cases/{tc}/compiled.py` | Viewer+ | Generated Playwright test file (P6) |
 | POST | `/results/{id}/heal/approve` | QA Lead | Accept locator diff |
 | GET | `/projects/{id}/bugs` | Viewer+ | Bugs (`?status=`, `?run_id=`) |
 | PATCH | `/projects/{id}/bugs/{bug}` | Tester+ | Edit a draft's title / severity / body |
@@ -137,7 +138,7 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 
 ## 4. Server-Sent Events
 
-`GET /projects/{id}/events` (text/event-stream)
+`GET /projects/{id}/events?poll_s=2&max_s=300` (text/event-stream). **Implemented (M12):** events `pipeline` (`{stage, status}`) and `run` (latest run summary), sent when they change, plus `: ping` keep-alives; the stream closes after `max_s` and the client reconnects (`retry: 3000`). The finer events below are planned.
 
 | Event | Payload |
 |---|---|
@@ -159,6 +160,9 @@ Implemented (M10) as HTTPS polling, outbound from the runner. `Authorization: Be
 | `POST /runner/jobs/pull` | `204` or `{job_id, run_id, case_id, code, attempt, lease_seconds, case: CompiledCase, env: {kind, base_url, allowed_hosts, safe_actions}, identities: [{role_name, secret_ref}]}` |
 | `PUT /runner/evidence/{sha256}?kind=` | raw bytes (≤ 50 MB); `422 HASH_MISMATCH` if the body does not hash to the path |
 | `POST /runner/jobs/{job_id}/result` | `{result: AttemptResult, browser, evidence: [{kind, sha256, size, step_n}]}` → `{result_id, created, run_finished}`; idempotent; the last open job moves the pipeline to Judge |
+
+| `GET /runner/environments` | the project's environments (for the explorer) |
+| `POST /runner/explorations` | `{env_id, exploration}` → pending Screen/Field nodes in the draft graph (409 if none) |
 
 An expired lease (runner killed or offline) makes the job claimable again; after 3 losses the attempt is recorded as an error (Test Error).
 

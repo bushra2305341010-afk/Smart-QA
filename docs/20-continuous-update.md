@@ -40,6 +40,37 @@ Copy this block to the top of §3 every Friday.
 
 ## 3. Development log
 
+### Week 5 — 2026-11-27 (local production deploy)
+**Done:** ran `deploy/compose.prod.yml` on the laptop (project `smart-qa-staging`, `SAQ_DOMAIN=localhost`, bundled S3): images built, migrations, all services healthy, `smoke.sh` OK over HTTPS, register/login/project, Secure cookies + HSTS/CSP, runner mTLS (pinned cert accepted, no cert refused, forged header on the public site 401, non-runner paths 404 on the runner port), DB roles without superuser/BYPASSRLS, 31 tables with forced RLS, API non-root on a read-only filesystem.
+**Debug:** `migrate` exited 1 → pydantic could not parse `MODEL_PRICE_*=` (empty) → `env_ignore_empty=True`. A multi-line PEM pasted through `sed` broke the env file → template now shows the single-quoted one-line form.
+**Not done:** model-stage pipeline (no model key/local model on this machine); merging the PRs (needs the owner's go-ahead in the permission prompt).
+
+### Week 5 — 2026-11-27 (production deployment)
+**Done:** prod compose + images + Caddy + release workflow + fail-fast settings + backup/smoke scripts + deploy docs; integration branch `feat/deploy-production` merges every module (stack through M09c, run dashboard, school golden project).
+**Decisions:** Caddy instead of nginx (automatic TLS, simple client-cert auth, placeholder for the cert fingerprint); runners outbound-only with mTLS on a separate listener; secrets only via env file/secret manager, never in images.
+**Not verified here:** image builds and a live TLS deploy (no network in this session); CI builds the images on the PR.
+**Next:** human merges of PRs #6 → #44, a staging deploy, model-key eval on golden projects 1 and 2.
+
+### Week 5 — 2026-11-27 (M09c explorer)
+**Done:** `apps/runner/explorer.py`, `packages/contracts/explore.py`, explorer endpoints; real-browser + API tests.
+**Decisions:** Deterministic crawl instead of a model tool loop: reproducible, zero model cost, and it cannot be talked into clicking (read-only by construction; buttons are listed, not pressed).
+**Next:** production deployment.
+
+### Week 5 — 2026-11-27 (T-203 identity vault)
+**Done:** `apps/runner/vault.py`, `saq vault`, reference-only identities.
+**Decisions:** The vault lives on the runner, not the control plane: secrets never cross the network and a compromised control plane cannot read them (P4 local-first). Passphrase keys use scrypt (n=2^15); decrypted once per runner process.
+**Next:** M09c explorer, production deployment.
+
+### Week 5 — 2026-11-27 (runs API, SSE, MCP/CLI runs)
+**Done:** `apps/api/routers/runs.py`, `run_requested` transition with job params, compiler env/journey filter, MCP `get_verdicts`/`run_journeys`, `saq run --wait`/`saq verdicts`. 1,954 tests.
+**Decisions:** SSE polls Postgres snapshots (works without Redis, survives restarts; clients reconnect after `max_s`); regression runs re-enter at COMPILE so Gate 1/2 approvals stand and Gate 4 still needs a human; MCP-started runs need the explicit project opt-in.
+**Next:** run dashboard UI on the web branch, then T-203 vault, M09c explorer, production deployment.
+
+### Week 5 — 2026-11-27 (M10b Judge)
+**Done:** `apps/workers/judge.py`, migration 0010, `evals/run_flake_eval.py` + `evals/datasets/flakes.jsonl`; end-to-end judge round trip test (fail → re-run → Fail/Flaky/UV/Test Error → bug draft → Gate 4).
+**Decisions:** verdict is stored on the deciding attempt (the re-run when there is one); the seed flake set is synthetic and must be replaced by human-confirmed labels before the number is quoted.
+**Next:** runs API + SSE, M12 run dashboard, MCP/CLI run tools.
+
 ### Week 5 — 2026-11-27 (M10 runner)
 **Done:** runner tables + protocol API, execute scheduler, runner process with policy hook, detectors, evidence, secrets masking; 35 real-browser tests + protocol/e2e tests. Full suite 1,866 passed.
 **Decisions:** Runner tokens embed the project id so the API opens an RLS scope before lookup (no cross-project table scan); evidence goes to the API (hash-checked) instead of presigned URLs so the in-memory store works the same; blocked third-party GETs are aborted silently but a blocked navigation or write request marks the attempt Blocked.
