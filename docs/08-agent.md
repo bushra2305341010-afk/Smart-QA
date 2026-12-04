@@ -15,6 +15,9 @@ Smart QA is a **workflow with AI steps**, not one autonomous agent. Eight stage 
 | **Reporter** | Confirmed verdicts | Bug drafts, Excel, evidence pack | Fixed | medium | `search_tracker` (read-only) |
 | **Healer** | Broken locator, old/new page | Proposed locator diff only | Tool loop, budget **20** | medium | `read_a11y_tree`, `screenshot` |
 
+### 1.1 Analyst implementation (M09b)
+`apps/workers/analyst.py`: prompt `analyst@1.0.0`, stage `understand`, effort `high`, one call per ≤ 40k-char window of each source, output schema `packages/contracts/graph.Extraction`. The source is passed as untrusted data; the `source` label in the output is overwritten with the label we sent. Budget exhaustion fails the stage; other failed calls are counted and reported in the `graph_ready` event. Prices come from `MODEL_PRICE_*` settings (required for an external model).
+
 ## 2. Model Gateway
 
 All calls go through `packages/model_gateway`:
@@ -42,6 +45,24 @@ result = gateway.generate(
 | Redaction | Emails, phones, tokens, IDs masked before any call |
 
 > Before changing model IDs, pricing assumptions or SDK params, check the current Claude API docs — do not rely on memory.
+
+### 2.1 Implementation (M06, `packages/model_gateway/`)
+
+| File | Responsibility |
+|---|---|
+| `types.py` | `TaskSpec` (stage, prompt version, effort, max_tokens), `ModelRequest` (system, user, cached_context, untrusted), `ProviderCall/Response`, `Usage`, `GatewayResult`, `ModelCallRecord`, `ModelProvider` protocol |
+| `gateway.py` | `ModelGateway.generate(task, request, Schema)`: redact → replay cache → budget pre-check (`count_tokens`) → call → refusal / truncation handling → schema validation with ≤ 2 retries carrying the validation error → record + charge budget. Non-`ok` results never carry an output |
+| `anthropic_adapter.py` | Claude via the official `anthropic` SDK (2.x): `client.beta.messages.create` with `output_config={"effort", "format": json_schema}`, system prompt + cached context block (`cache_control: ephemeral`), `fallbacks="default"` + beta `server-side-fallback-2026-07-01` (refusals re-run server-side). Effort is always explicit because Claude Opus 5.5 defaults to `medium`; `thinking` is not sent (always on for Opus 5.5) and thinking blocks are skipped |
+| `schema.py` | Pydantic model → strict JSON schema (refs inlined, `additionalProperties: false`, all properties required) |
+| `redact.py` | Masks JWTs, bearer tokens, API keys, emails, Luhn-valid card numbers, phone numbers; keeps `{{secret:…}}` placeholders |
+| `untrusted.py` | `<untrusted_data source="…">` wrapper, HTML-escaped so injected text cannot close the tag, plus a fixed notice |
+| `cache.py` | Replay-cache key (model, stage, prompt version, effort, schema, prepared request) + in-memory cache (Postgres-backed in M08) |
+| `cost.py` | `usage_cost()` (input, output, cache read, cache write × 1.25) and `Budget` (check before, add after) |
+
+| `local_adapter.py` | Local model via any OpenAI-compatible `/chat/completions` server (Ollama, llama.cpp, vLLM, LM Studio) over plain HTTP: `response_format: json_schema`, temperature 0, finish reasons mapped (`length` → `max_tokens`, `content_filter` → `refusal`), errors raised as `LocalModelError`; `count_tokens` is a conservative estimate (~3 chars/token). Effort is ignored |
+| `factory.py` | `build_provider(policy, …)`: `local-only` **never** builds the Claude provider and rejects any `LOCAL_MODEL_URL` that is not internal (loopback, private IP, single-label Compose name, `.local/.internal/.lan/.home.arpa`); `LOCAL_PRICES` = $0 |
+
+Credentials: the SDK resolves `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or an `ant auth login` profile. Local-model quality must be measured on the same eval set before a project relies on it.
 
 ## 3. Prompt management
 

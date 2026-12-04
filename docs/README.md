@@ -58,7 +58,7 @@ These docs turn the research files in the parent folder into a build manual:
 | 25 | [user-stories-and-acceptance](25-user-stories-and-acceptance.md) | Stories with Given/When/Then acceptance criteria |
 | 26 | [task-board](26-task-board.md) | Living backlog with status per task |
 | 27 | [glossary](27-glossary.md) | Shared vocabulary |
-| — | [adr/](adr/) | Architecture decision records (template + ADR-001…009) |
+| — | [adr/](adr/) | Architecture decision records (template + ADR-001…013) |
 | — | [workflows/](workflows/) | One file per sector: flow, bug locator, change safety |
 
 ## The six pillars (never cut)
@@ -77,7 +77,7 @@ These docs turn the research files in the parent folder into a build manual:
 ```bash
 git clone <repo> smart-autonomous-qa && cd smart-autonomous-qa
 cp .env.example .env          # add ANTHROPIC_API_KEY or LOCAL_MODEL_URL
-docker compose up -d          # api, web, worker, runner, postgres, redis, minio
+docker compose up -d          # api, postgres, redis, s3 (worker, runner, web added with their modules)
 open http://localhost:5173    # web app
 ```
 
