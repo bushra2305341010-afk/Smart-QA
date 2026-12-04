@@ -32,7 +32,7 @@ git clone git@github.com:<org>/smart-autonomous-qa.git && cd smart-autonomous-qa
 cp .env.example .env
 # edit .env (see §4)
 docker compose up -d --build
-docker compose exec api alembic upgrade head
+docker compose exec api alembic upgrade head   # uses MIGRATION_DATABASE_URL (owner role)
 docker compose exec api python -m scripts.seed --demo
 open http://localhost:5173
 ```
@@ -43,9 +43,12 @@ Login: `owner@demo.local` / password printed by the seed script.
 | Variable | Example | Notes |
 |---|---|---|
 | `SAQ_ENV` | `dev` | dev / test / prod |
+| `DATABASE_URL` | `postgresql+psycopg://saq_app:…@localhost:5432/saq` | Runtime role: DML only, row-level security applies |
+| `WORKER_DATABASE_URL` | `postgresql+psycopg://saq_worker:…@localhost:5432/saq` | Orchestrator relay/recovery (system role, ADR-012) |
+| `MIGRATION_DATABASE_URL` | `postgresql+psycopg://saq_migrator:…@localhost:5432/saq` | Owner role for Alembic and integration tests. A DB volume created before 2026-11-20 has `saq_app` as superuser: run `docker compose down -v` once (ADR-011) |
 | `DATABASE_URL` | `postgresql+psycopg://saq_app:***@db:5432/saq` | |
 | `REDIS_URL` | `redis://redis:6379/0` | |
-| `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `http://minio:9000` / `evidence` | |
+| `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` | `http://localhost:8333` / `evidence` / `saq_s3` / dev password | Local SeaweedFS keys live in `deploy/seaweedfs/s3.json`; companies point these at their own S3 |
 | `ANTHROPIC_API_KEY` | `sk-ant-…` | Only if the Claude provider is used. Alternatively run `ant auth login`; the SDK picks up the profile automatically |
 | `SAQ_DEFAULT_MODEL` | `claude-opus-5-5` | Per-stage overrides in project settings |
 | `LOCAL_MODEL_URL` | `http://host.docker.internal:11434/v1` | OpenAI-compatible local server (Ollama, llama.cpp, vLLM, LM Studio). **Required** when `SAQ_MODEL_POLICY=local-only`, and must be an internal host |
@@ -65,23 +68,23 @@ Generate secrets: `python -c "import secrets,base64;print(base64.b64encode(secre
 |---|---|---|
 | `web` | 5173 | Vite dev server (nginx in prod) |
 | `api` | 8000 | FastAPI |
-| `worker` | — | Celery workers (all queues in dev) |
+| `worker` | — | Job consumers on Redis Streams (`python -m apps.workers`; ingest in M09a) |
 | `orchestrator` | — | State machine + scheduler + outbox relay |
 | `runner` | — | Playwright runner (registers itself in dev) |
 | `db` | 5432 | Postgres 16 + pgvector |
 | `redis` | 6379 | Queue, rate limits, pub/sub |
-| `minio` | 9000/9001 | Evidence store + console |
+| `s3` | 8333 | S3-compatible evidence store (SeaweedFS 4.00, ADR-010) |
 | `mailpit` | 8025 | Mail sink for safe email tests |
 
 ## 6. Local development without Docker (faster loops)
 
 ```bash
-docker compose up -d db redis minio     # infra only
+docker compose up -d db redis s3        # infra only
 uv sync                                  # Python deps
-uv run alembic upgrade head
+uv run alembic upgrade head              # needs MIGRATION_DATABASE_URL (see .env.example)
 uv run uvicorn apps.api.main:app --reload
 uv run celery -A apps.workers worker -Q q.understand,q.plan,q.design,q.judge,q.report -l info
-uv run python -m apps.orchestrator
+uv run python -m apps.orchestrator      # recovery + outbox relay (needs WORKER_DATABASE_URL, REDIS_URL)
 uv run python -m apps.runner --dev
 cd apps/web && pnpm i && pnpm gen:api && pnpm dev
 ```
@@ -106,7 +109,7 @@ uv run pre-commit install
 ## 9. Verify the install
 
 ```bash
-make doctor      # checks docker, ports, env vars, DB migration, MinIO bucket, runner registered, model reachable
+make doctor      # checks docker, ports, env vars, DB migration, S3 bucket, runner registered, model reachable
 make test-fast   # unit tests (Python + web)
 ```
 
