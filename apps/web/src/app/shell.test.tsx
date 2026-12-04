@@ -82,10 +82,12 @@ describe("app shell", () => {
   it("applies the chosen theme to the document", async () => {
     mockApi(shellRoutes());
     renderApp("/projects");
-    const select = await screen.findByLabelText("Colour theme");
-    await userEvent.selectOptions(select, "dark");
+    const toggle = await screen.findByRole("button", { name: /Colour theme: System/ });
+    await userEvent.click(toggle); // System → Light
+    expect(document.documentElement).toHaveAttribute("data-theme", "light");
+    await userEvent.click(screen.getByRole("button", { name: /Colour theme: Light/ })); // → Dark
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
-    await userEvent.selectOptions(select, "system");
+    await userEvent.click(screen.getByRole("button", { name: /Colour theme: Dark/ })); // → System
     expect(document.documentElement).not.toHaveAttribute("data-theme");
   });
 

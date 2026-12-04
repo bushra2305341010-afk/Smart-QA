@@ -50,7 +50,7 @@ export function SourcesPanel({ pid }: { pid: string }) {
             ref={fileRef}
             type="file"
             accept={ACCEPT}
-            className="text-sm"
+            className="file-field"
             onChange={(e) => setHasFile(Boolean(e.target.files?.length))}
           />
           <p className="m-0 text-xs text-muted">PDF, DOCX, Markdown or OpenAPI JSON/YAML, up to 50 MB.</p>

@@ -5,6 +5,12 @@ Sections: Added, Changed, Fixed, Security, Removed, Deprecated.
 
 ## [Unreleased]
 
+### Changed
+- Web app shell is responsive and less cluttered: below 768 px the nav rail becomes a menu button with a slide-over drawer (focus trap, Escape closes); the top bar is one row (switcher, cost, theme, user) with the stage stepper on its own row that scrolls sideways; lucide SVG icons replace emoji/text symbols; theme is a single cycle button; sign-in and registration use a two-panel layout that states the product's promises; styled file picker; 44 px touch targets on phones; reduced-motion support; SVG favicon. Tailwind token colours now accept opacity modifiers.
+
+### Fixed
+- Phone layouts scrolled sideways on every project screen: the stepper's screen-reader labels (absolutely positioned) escaped its scroll area. The stepper list is now the positioning context.
+
 ### Security
 - T-203 identity vault: test logins live only on the runner, in an AES-256-GCM encrypted file (`SAQ_VAULT_FILE`, key or scrypt passphrase in `SAQ_VAULT_KEY`; atomic 0600 writes; wrong key or tampering fails closed). `saq vault keygen|set|list|rm` (values never printed). The API now accepts only references for identities (`vault:<name>` or `env:<name>`), so a pasted password is refused.
 - M03 safe-action policy (`packages/policy`, N18): the runner checks every action before it runs. Blocks delete/remove/close-account (text, aria-label, accessible name, title, routes, HTTP DELETE), payments (unless `payments: "test"`; real-looking card numbers always), money transfers (never relaxable), email/SMS/invites (unless `mail_sink`), off-domain URLs (host allow-list with wildcards and ports; `javascript:`/`data:`/`file:` refused) and uploads outside `evals/fixtures`. Production environments are blocked unless `allow_production`. 100% branch coverage.
