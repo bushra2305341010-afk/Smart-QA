@@ -19,6 +19,7 @@ apps/web/dist/
 .env
 .env.*
 !.env.example
+!.env.production.example
 *.pem
 *.key
 
@@ -31,3 +32,6 @@ apps/web/dist/
 data/
 evidence/
 evals/private/
+
+# Local agent worktrees
+.claude/worktrees/
