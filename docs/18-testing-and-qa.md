@@ -23,7 +23,7 @@ make test-fast        # unit (py + web) ~1 min
 make test-<sector>    # e.g. test-judge, test-planner
 make test-affected    # changed packages + dependents
 make test-contract
-make test-int         # compose-based integration
+make test-int         # compose-based integration (docker compose up -d db; tests use a throwaway saq_test DB)
 make e2e              # Playwright UI tests
 make evals-small      # PR eval set (~10 min)
 make evals-full       # nightly
@@ -79,3 +79,7 @@ Same two golden projects, UI changed between runs. Compare with Playwright Test 
 2. Find the sector with [workflows/00-bug-triage-map.md](workflows/00-bug-triage-map.md).
 3. Write a failing test first, then fix.
 4. Add the case to the sector's regression list.
+
+## Golden project 1 (implemented)
+
+`evals/golden_projects/shop/` (PRD, OpenAPI, expected graph) and `evals/scoring.py` (deterministic precision / recall / citation accuracy, conflict and vague-term checks). Run `python -m evals.run_graph_eval --project … --golden evals/golden_projects/shop` against a live project; `tests/evals/` keeps the golden data honest (every expected quote verifies against the ingested PRD).

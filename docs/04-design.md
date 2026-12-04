@@ -37,7 +37,7 @@ class TrackerAdapter(Protocol):           # GitHub, Jira
     def find_duplicates(self, bug: BugDraft) -> list[TicketRef]: ...
     def file(self, bug: ConfirmedBug) -> TicketRef: ...
 
-class EvidenceStore(Protocol):            # MinIO, S3, local disk
+class EvidenceStore(Protocol):            # S3-compatible (SeaweedFS locally), company S3, local disk
     def put(self, data: bytes, kind: str) -> EvidenceRef: ...   # returns sha256 key
     def get(self, ref: EvidenceRef) -> bytes: ...
 ```
@@ -66,7 +66,7 @@ Adding a new provider / engine / tracker = one new adapter class + its contract 
   "location": { "file": "PRD-v3.pdf", "page": 12, "line": 4 },
   "status": "verified" }
 ```
-`status` is set only by `citations.verify(quote, source_text[start:end])` — a plain string comparison.
+`status` is set only by `packages.citations.verify.verify_citation()` — a plain string comparison after the shared `normalize_text()`. Rules: empty or < 12-character quotes are rejected; wrong offsets are corrected to the nearest exact occurrence; anything not found exactly is `unverified`.
 
 **Test case**
 ```json
@@ -99,7 +99,7 @@ Suggested count per segment = Σ technique rows, × risk multiplier (0.7 – 1.5
 | State transition | 1 per important transition |
 | Accessibility | 1 scan per screen |
 
-Risk score = weighted sum of business criticality, rule count, input count, change frequency, past defects. Formula in `packages/planning/risk.py`, weights in project settings.
+Risk score = weighted average of normalised signals in [0, 1]: business criticality `(v-1)/4`, rule/input/defect counts `min(v,10)/10`, change frequency `v/5`. Default weights 0.30 / 0.20 / 0.15 / 0.20 / 0.15 (per-project override via `RiskWeights`). Multiplier = 0.7 + 0.8 × score; suggested = max(one per role, half-up round of base × multiplier). Priority: Must ≥ 0.66, Should ≥ 0.33, else Could. Code: `packages/planning/`.
 
 ## 6. Error design
 
