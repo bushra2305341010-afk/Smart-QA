@@ -40,6 +40,72 @@ Copy this block to the top of §3 every Friday.
 
 ## 3. Development log
 
+### Week 5 — 2026-11-27 (local production deploy)
+**Done:** ran `deploy/compose.prod.yml` on the laptop (project `smart-qa-staging`, `SAQ_DOMAIN=localhost`, bundled S3): images built, migrations, all services healthy, `smoke.sh` OK over HTTPS, register/login/project, Secure cookies + HSTS/CSP, runner mTLS (pinned cert accepted, no cert refused, forged header on the public site 401, non-runner paths 404 on the runner port), DB roles without superuser/BYPASSRLS, 31 tables with forced RLS, API non-root on a read-only filesystem.
+**Debug:** `migrate` exited 1 → pydantic could not parse `MODEL_PRICE_*=` (empty) → `env_ignore_empty=True`. A multi-line PEM pasted through `sed` broke the env file → template now shows the single-quoted one-line form.
+**Not done:** model-stage pipeline (no model key/local model on this machine); merging the PRs (needs the owner's go-ahead in the permission prompt).
+
+### Week 5 — 2026-11-27 (production deployment)
+**Done:** prod compose + images + Caddy + release workflow + fail-fast settings + backup/smoke scripts + deploy docs; integration branch `feat/deploy-production` merges every module (stack through M09c, run dashboard, school golden project).
+**Decisions:** Caddy instead of nginx (automatic TLS, simple client-cert auth, placeholder for the cert fingerprint); runners outbound-only with mTLS on a separate listener; secrets only via env file/secret manager, never in images.
+**Not verified here:** image builds and a live TLS deploy (no network in this session); CI builds the images on the PR.
+**Next:** human merges of PRs #6 → #44, a staging deploy, model-key eval on golden projects 1 and 2.
+
+### Week 5 — 2026-11-27 (M09c explorer)
+**Done:** `apps/runner/explorer.py`, `packages/contracts/explore.py`, explorer endpoints; real-browser + API tests.
+**Decisions:** Deterministic crawl instead of a model tool loop: reproducible, zero model cost, and it cannot be talked into clicking (read-only by construction; buttons are listed, not pressed).
+**Next:** production deployment.
+
+### Week 5 — 2026-11-27 (T-203 identity vault)
+**Done:** `apps/runner/vault.py`, `saq vault`, reference-only identities.
+**Decisions:** The vault lives on the runner, not the control plane: secrets never cross the network and a compromised control plane cannot read them (P4 local-first). Passphrase keys use scrypt (n=2^15); decrypted once per runner process.
+**Next:** M09c explorer, production deployment.
+
+### Week 5 — 2026-11-27 (runs API, SSE, MCP/CLI runs)
+**Done:** `apps/api/routers/runs.py`, `run_requested` transition with job params, compiler env/journey filter, MCP `get_verdicts`/`run_journeys`, `saq run --wait`/`saq verdicts`. 1,954 tests.
+**Decisions:** SSE polls Postgres snapshots (works without Redis, survives restarts; clients reconnect after `max_s`); regression runs re-enter at COMPILE so Gate 1/2 approvals stand and Gate 4 still needs a human; MCP-started runs need the explicit project opt-in.
+**Next:** run dashboard UI on the web branch, then T-203 vault, M09c explorer, production deployment.
+
+### Week 5 — 2026-11-27 (M10b Judge)
+**Done:** `apps/workers/judge.py`, migration 0010, `evals/run_flake_eval.py` + `evals/datasets/flakes.jsonl`; end-to-end judge round trip test (fail → re-run → Fail/Flaky/UV/Test Error → bug draft → Gate 4).
+**Decisions:** verdict is stored on the deciding attempt (the re-run when there is one); the seed flake set is synthetic and must be replaced by human-confirmed labels before the number is quoted.
+**Next:** runs API + SSE, M12 run dashboard, MCP/CLI run tools.
+
+### Week 5 — 2026-11-27 (M10 runner)
+**Done:** runner tables + protocol API, execute scheduler, runner process with policy hook, detectors, evidence, secrets masking; 35 real-browser tests + protocol/e2e tests. Full suite 1,866 passed.
+**Decisions:** Runner tokens embed the project id so the API opens an RLS scope before lookup (no cross-project table scan); evidence goes to the API (hash-checked) instead of presigned URLs so the in-memory store works the same; blocked third-party GETs are aborted silently but a blocked navigation or write request marks the attempt Blocked.
+**Debug:** sync Playwright started twice (fixture registered in two modules) then a session-wide loop broke later asyncio tests → fixtures registered once in `tests/conftest.py`, browser scoped per module.
+**Next:** Judge worker (M10b).
+
+### Week 5 — 2026-11-25 (M10a compiler)
+**Done:** `packages/compiler/{steps,compile,codegen}.py`, `apps/workers/compiler.py`, wired as `job.compile`; 100% coverage.
+**Decisions:** Grammar first, model only for unparsed steps (merge rejects changes to compiled steps; the model may add the expected-result check only when the grammar found none). The runner will execute the JSON actions, not the generated Python, so the plan lock holds; the Python file is the open artifact generated from the same JSON.
+**Next:** M10 runner.
+
+### Week 5 — 2026-11-25 (M05 verdict rules)
+**Done:** `packages/verdicts/{rules,flake,confidence}.py`, `packages/contracts/run.py`; table test per rule + exhaustive grid proving no Pass without a verified quote; 100% branches.
+**Decisions:** Pass on re-run without noise → Unable to Verify (human queue), not Flaky; same failure twice without any evidence → Unable to Verify; locator/script faults → Test Error even when the quote is missing.
+**Next:** compiler (cases → typed actions + Playwright file), then runner.
+
+### Week 5 — 2026-11-25 (M03 safe-action policy)
+**Done:** `packages/policy/{domains,actions}.py`, one test per row of docs/09 §6 plus relaxations and production; 100% branches.
+**Decisions:** Transfers can never be relaxed; in `payments: "test"` only published test card numbers may be typed; keyword rules apply to interactions and route rules to links/requests, so a "Payment history" link is not a payment.
+**Next:** M05 verdict rules.
+
+### Week 5 — 2026-11-24 (scoped design context)
+**Done:** `journey_scope` + designer context per journey. 1,668 tests, 100% coverage.
+**Next:** waiting on Stuti's runner/judge; model-key eval on golden project 1.
+
+### Week 5 — 2026-11-24 (N26 learning L2-lite)
+**Done:** `apps/api/learning.py`, decision hooks (bugs, plans, graph), consumers (draft_bugs, planner, designer, analyst), lessons API, migration 0008. 1,665 tests, 100% coverage.
+**Decisions:** Count hints are shown, not applied (no eval gate yet, docs/21 A5); suppression is a code rule keyed on case code + normalised failure, so the model cannot override it.
+**Next:** embedding-based lesson retrieval (v1); retrieval for long documents in the analyst.
+
+### Week 5 — 2026-11-24 (T-105b breached passwords)
+**Done:** online / offline / off checker, sign-up refusal, settings, docs; task board tidied (T-102 delivered in M06). 1,662 tests, 100% coverage.
+**Decisions:** Default `off` because air-gapped installs must not call out; `online` sends only a 5-character hash prefix and fails open.
+**Next:** learning L2-lite (lessons from human decisions, US-10).
+
 ### Week 4 — 2026-11-20 (T-004 golden project 1)
 **Done:** Shop PRD + OpenAPI, expected graph, scorer, eval runner, docs. 1,657 tests, 100% coverage.
 **Bugs found & fixed:** The seeded conflict (API `maxLength 128`) was invisible to the analyst because the OpenAPI renderer skipped body schemas → body fields with constraints are rendered now.
