@@ -26,7 +26,14 @@ dependencies = [
     "pypdf>=5.1",
     "python-docx>=1.1",
     "pyyaml>=6.0",
+    "openpyxl>=3.1",
+    "typer>=0.15",
+    "mcp>=1.2",
+    "playwright>=1.49",
 ]
+
+[project.scripts]
+saq = "apps.cli.main:main"
 
 [dependency-groups]
 dev = [
@@ -38,6 +45,7 @@ dev = [
     "pre-commit>=4.0",
     "types-pyyaml>=6.0",
     "boto3-stubs[s3]>=1.35",
+    "types-openpyxl>=3.1",
 ]
 
 [build-system]
@@ -59,10 +67,11 @@ ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI dependency markers are evaluated once at import, by design.
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "apps.api.auth.deps.require"]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "apps.api.auth.deps.require", "typer.Option", "typer.Argument"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S", "N802", "N803"]
+# Table-driven test rows read better on one line.
+"tests/**" = ["S", "N802", "N803", "E501"]
 # Migrations build DDL from module constants (no user input).
 "apps/api/alembic/**" = ["S608", "E501"]
 
@@ -70,7 +79,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "apps.api.auth.dep
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["packages", "apps"]
+packages = ["packages", "apps", "evals"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
@@ -84,6 +93,7 @@ pythonpath = ["."]
 addopts = "-q --strict-markers"
 markers = [
     "integration: needs running Postgres/Redis (docker compose up -d db redis)",
+    "browser: drives a real Chromium (uv run playwright install chromium); skipped without one",
 ]
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["error"]
