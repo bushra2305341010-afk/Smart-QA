@@ -14,7 +14,7 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 | Long jobs | Return `202 Accepted` + `{ job_id }`; progress over SSE |
 | Idempotency | `Idempotency-Key` header on all POSTs that start jobs |
 | Versioning | Breaking change → `/api/v2`; additive changes allowed in v1 |
-| Rate limits | 600 req/min per user, 30 job starts/min per project; `429` with `Retry-After` |
+| Rate limits | 600 req/min per user, 30 job starts/min per project (`start`, `retry`, `graph_rejected`, `plan_edited`), 20 logins/min per IP; `429 RATE_LIMITED` with `Retry-After` (`apps/api/ratelimit.py`; memory backend per process, `RATE_LIMIT_BACKEND=redis` shares counters across replicas) |
 
 ## 2. Error format
 
@@ -46,7 +46,10 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | POST | `/auth/register` | public | Create account |
-| POST | `/auth/login` | public | Password (+ TOTP) → session |
+| POST | `/auth/login` | public | Password → session cookies, or `{mfa_required, mfa_token}` when two-factor is on |
+| POST | `/auth/login/mfa` | public | `{mfa_token, code}` → session cookies; 400 `INVALID_CODE` (wrong or reused), 429 when locked |
+| POST | `/auth/totp/setup` | any | New secret + `otpauth://` URI (shown once); 503 without `SAQ_ENCRYPTION_KEY` |
+| POST | `/auth/totp/enable` / `disable` | any | `{code}` confirms the authenticator / turns two-factor off |
 | POST | `/auth/logout` | any | End session |
 | POST | `/auth/refresh` | any | Rotate refresh token |
 | GET | `/me` | any | Profile, roles, feature flags |
@@ -62,11 +65,12 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 | GET | `/projects/{id}/members` | Viewer+ | Members and roles |
 | POST | `/projects/{id}/sources` | QA Lead+ | Register a source `{kind, uri, sha256}` (JSON, M08b); upload/multipart with M09 |
 | POST | `/projects/{id}/sources/upload` | QA Lead+ | Multipart `file` (PDF, DOCX, Markdown, OpenAPI JSON/YAML; ≤ 50 MB; type from magic bytes). 201 new, 200 if the same bytes exist; 413 `PAYLOAD_TOO_LARGE`, 415 `UNSUPPORTED_TYPE`, 503 if storage is not configured |
+| POST | `/projects/{id}/sources/repo` | QA Lead+ | `{url, ref?}`: connect a Git repository read-only (https only; no credentials in the URL; loopback/link-local refused → 400). The worker clones it shallowly and turns code facts + Markdown docs into one citable source |
 | GET | `/projects/{id}/sources` | Viewer+ | Sources (paginated; `status`, `filename`, `size`, `error`) |
 | GET | `/projects/{id}/sources/{sid}/chunks` | Viewer+ | Chunks with offsets |
 | POST | `/projects/{id}/environments` | QA Lead+ | Add env (url, kind, safe flags); `kind=production` needs Owner; base URL host is added to `allowed_hosts` |
 | GET | `/projects/{id}/environments` | Viewer+ | Environments |
-| POST | `/projects/{id}/identities` | QA Lead+ | Add test identity (stored in vault, write-only) |
+| POST | `/projects/{id}/identities` | QA Lead+ | Add test identity: `{env_id, role_name, secret_ref}` where `secret_ref` is `vault:<name>` (runner vault, T-203) or `env:<name>`; the value never reaches the API |
 | GET | `/projects/{id}/data-sharing` | Viewer+ | What leaves the machine under current model policy |
 
 ### Understanding (graph)
@@ -77,40 +81,51 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 | GET | `/projects/{id}/graph/{gv}` | Viewer+ | Nodes, edges, citations (quote, file, page, line); `?type=Conflict` / `Question` / `Rule` … |
 | PATCH | `/projects/{id}/graph/{gv}/nodes/{nid}` | QA Lead+ | `{review_status: approved|rejected|edited, label?}` (draft only) |
 | POST | `/projects/{id}/graph/{gv}/approve` | QA Lead | **Gate 1**: 409 `GATE_NOT_APPROVED` with `pending_node_ids` while any node is pending; 409 `STATE_CONFLICT` if the pipeline is not at graph review |
-| GET | `/graph/{version}/brief` | Viewer+ | Product brief (markdown) |
+| GET | `/projects/{id}/brief` | Viewer+ | Product brief (markdown) of the approved graph: roles, journeys with steps, quoted rules, endpoints, open questions, conflicts |
 
 ### Plans & cases
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| POST | `/projects/{id}/plans` | QA Lead+ | Generate plan → 202 |
-| GET | `/plans/{id}` | Viewer+ | Segments, counts, reasons, cost |
-| PATCH | `/plans/{id}/segments/{sid}` | QA Lead | Edit approved count / scope |
-| POST | `/plans/{id}/approve` | QA Lead | **Gate 2** |
-| POST | `/plans/{id}/design` | QA Lead+ | Generate cases → 202 |
-| GET | `/plans/{id}/cases` | Viewer+ | Cases (filter by status, segment) |
-| PATCH | `/cases/{id}` | Tester+ | Edit case |
-| POST | `/cases/approve` | QA Lead / Tester | **Gate 3** (batch ids) |
+| GET | `/projects/{id}/plans` | Viewer+ | Plans (the planner stage creates them; re-plan with pipeline event `plan_edited`) |
+| GET | `/projects/{id}/plans/{pln}` | Viewer+ | Segments (riskiest first) with technique rows + reasons, counts, priority, cost estimate, totals |
+| PATCH | `/projects/{id}/plans/{pln}/segments/{seg}` | QA Lead | `{approved_count}` (0–500, draft only) |
+| POST | `/projects/{id}/plans/{pln}/approve` | QA Lead | **Gate 2**: 409 if total = 0 or graph no longer approved, 402 if estimate > remaining budget, 409 `STATE_CONFLICT` if the pipeline is not at plan approval |
+| GET | `/projects/{id}/cases` | Viewer+ | Cases of the approved plan (`?review_status=`, `?segment_id=`, paginated), with steps and citation |
+| GET | `/projects/{id}/cases/{tc}` | Viewer+ | One case |
+| PATCH | `/projects/{id}/cases/{tc}` | Tester+ | Edit title / preconditions / steps / data of a pending case (→ `edited`); expected result is not editable |
+| POST | `/projects/{id}/cases/review` | Tester+ | `{case_ids, decision: approved|rejected}`; 422 `CITATION_UNVERIFIED` if any case to approve lacks a verified quote |
+| POST | `/projects/{id}/cases/approve` | Tester+ | **Gate 3**: 409 while any case is pending or none is approved |
 
 ### Runs, verdicts, bugs
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| POST | `/projects/{id}/runs` | Tester+ | Start run (`env_id`, `scope`) → 202 |
-| GET | `/runs/{id}` | Viewer+ | Status, counts, verdicts |
-| GET | `/runs/{id}/results` | Viewer+ | Per-case results |
-| GET | `/results/{id}/evidence` | Viewer+ | Signed evidence URLs + hashes |
+| POST | `/projects/{id}/runs` | Tester+ (`run.start`) | Regression run once the pipeline is `done`: `{env_id?, journeys[], source}` → 202 `{stage: compile, status: queued}`; `source: mcp` needs `settings.mcp.allow_runs` |
+| GET | `/projects/{id}/runs` | Viewer+ | Runs, newest first (paged) |
+| GET | `/projects/{id}/runs/{run}` | Viewer+ | Status, totals and one row per case: latest attempt, verdict, rule, confidence level, failure, blocked signal, evidence hashes |
+| GET | `/projects/{id}/evidence/{sha256}` | Viewer+ | Evidence bytes (only if this project references the hash) |
+| GET | `/projects/{id}/cases/{tc}/compiled.py` | Viewer+ | Generated Playwright test file (P6) |
 | POST | `/results/{id}/heal/approve` | QA Lead | Accept locator diff |
-| GET | `/runs/{id}/bugs` | Viewer+ | Bug drafts |
-| PATCH | `/bugs/{id}` | Tester+ | Edit draft |
-| POST | `/bugs/{id}/confirm` | QA Lead | **Gate 4** + file to tracker |
-| POST | `/bugs/{id}/dismiss` | QA Lead | Reject (feeds project rules) |
-| GET | `/runs/{id}/export.xlsx` | Viewer+ | Excel workbook |
-| GET | `/runs/{id}/evidence-pack` | Viewer+ | HTML evidence pack |
+| GET | `/projects/{id}/bugs` | Viewer+ | Bugs (`?status=`, `?run_id=`) |
+| PATCH | `/projects/{id}/bugs/{bug}` | Tester+ | Edit a draft's title / severity / body |
+| GET | `/projects/{id}/bugs/{bug}/duplicates` | Viewer+ | Similar open tracker issues + same-case bugs (502 `UPSTREAM_ERROR` if the tracker fails) |
+| POST | `/projects/{id}/bugs/{bug}/confirm` | QA Lead | Confirm a draft |
+| POST | `/projects/{id}/bugs/{bug}/dismiss` | QA Lead | `{reason}`; a learning label |
+| POST | `/projects/{id}/bugs/approve` | QA Lead | **Gate 4**: 409 with `bug_ids` while drafts remain; the report stage then files confirmed bugs |
+| GET | `/projects/{id}/runs/{run}/export.xlsx` | Viewer+ | Six-sheet workbook |
+| GET | `/projects/{id}/runs/{run}/evidence-pack` | Viewer+ | HTML evidence pack, downloaded as an attachment |
 
 ### Pipeline
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | GET | `/projects/{id}/pipeline` | Viewer+ | Current stage/status + history |
 | POST | `/projects/{id}/pipeline/events` | per event | `{event}`: `start`/`retry`/`cancel` (QA Lead+), gate decisions `graph_approved`, `graph_rejected`, `plan_approved`, `plan_edited`, `cases_approved`, `bugs_confirmed` (permission per docs/10 §4). Worker events are not accepted over HTTP. Errors: 409 `STATE_CONFLICT`, 409 `GATE_NOT_APPROVED`, 402 `BUDGET_EXCEEDED`, 403 `FORBIDDEN` |
+
+### Learning
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/projects/{id}/lessons` | Viewer+ | Lessons and learned rules |
+| POST | `/projects/{id}/lessons/{les}/deactivate` | QA Lead+ | Switch a lesson (and rules from the same decision) off |
+| POST | `/projects/{id}/rules/{rul}/deactivate` | QA Lead+ | Switch one rule off |
 
 ### Admin & ops
 | Method | Path | Purpose |
@@ -123,7 +138,7 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 
 ## 4. Server-Sent Events
 
-`GET /projects/{id}/events` (text/event-stream)
+`GET /projects/{id}/events?poll_s=2&max_s=300` (text/event-stream). **Implemented (M12):** events `pipeline` (`{stage, status}`) and `run` (latest run summary), sent when they change, plus `: ping` keep-alives; the stream closes after `max_s` and the client reconnects (`retry: 3000`). The finer events below are planned.
 
 | Event | Payload |
 |---|---|
@@ -136,9 +151,20 @@ Base URL: `/api/v1` · JSON · OpenAPI at `/api/v1/openapi.json` · Auth: sessio
 
 ## 5. Runner protocol (internal, WSS + mTLS)
 
-`wss://<control-plane>/runner/v1` · messages are JSON:
-`register` → `heartbeat` (10 s) → `job.pull` → `job.accepted` → `log` (stream) → `evidence.upload` (presigned PUT) → `result` → `job.done`.
-Missed 3 heartbeats → runner marked offline, its jobs re-queued.
+Implemented (M10) as HTTPS polling, outbound from the runner. `Authorization: Bearer saq_run_<project hex>_<secret>`; if the runner was registered with `cert_sha256`, the TLS proxy's `X-Client-Cert-Sha256` must match (mTLS).
+
+| Call | Body / result |
+|---|---|
+| `POST /projects/{id}/runners` (user, `environments.manage`) | `{name, cert_sha256?}` → `{id, token}` (token shown once) · `GET` lists · `DELETE /runners/{rnr}` revokes |
+| `POST /runner/heartbeat` | `{version}` → `{ok, renewed}`; renews this runner's leases (10 min) |
+| `POST /runner/jobs/pull` | `204` or `{job_id, run_id, case_id, code, attempt, lease_seconds, case: CompiledCase, env: {kind, base_url, allowed_hosts, safe_actions}, identities: [{role_name, secret_ref}]}` |
+| `PUT /runner/evidence/{sha256}?kind=` | raw bytes (≤ 50 MB); `422 HASH_MISMATCH` if the body does not hash to the path |
+| `POST /runner/jobs/{job_id}/result` | `{result: AttemptResult, browser, evidence: [{kind, sha256, size, step_n}]}` → `{result_id, created, run_finished}`; idempotent; the last open job moves the pipeline to Judge |
+
+| `GET /runner/environments` | the project's environments (for the explorer) |
+| `POST /runner/explorations` | `{env_id, exploration}` → pending Screen/Field nodes in the draft graph (409 if none) |
+
+An expired lease (runner killed or offline) makes the job claimable again; after 3 losses the attempt is recorded as an error (Test Error).
 
 ## 6. Example
 
