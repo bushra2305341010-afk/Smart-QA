@@ -5,6 +5,63 @@ Sections: Added, Changed, Fixed, Security, Removed, Deprecated.
 
 ## [Unreleased]
 
+### Security
+- T-203 identity vault: test logins live only on the runner, in an AES-256-GCM encrypted file (`SAQ_VAULT_FILE`, key or scrypt passphrase in `SAQ_VAULT_KEY`; atomic 0600 writes; wrong key or tampering fails closed). `saq vault keygen|set|list|rm` (values never printed). The API now accepts only references for identities (`vault:<name>` or `env:<name>`), so a pasted password is refused.
+- M03 safe-action policy (`packages/policy`, N18): the runner checks every action before it runs. Blocks delete/remove/close-account (text, aria-label, accessible name, title, routes, HTTP DELETE), payments (unless `payments: "test"`; real-looking card numbers always), money transfers (never relaxable), email/SMS/invites (unless `mail_sink`), off-domain URLs (host allow-list with wildcards and ports; `javascript:`/`data:`/`file:` refused) and uploads outside `evals/fixtures`. Production environments are blocked unless `allow_production`. 100% branch coverage.
+
+### Fixed
+- Empty values in env files (`KEY=`, as in `.env.production.example`) crashed settings parsing in every container (`MODEL_PRICE_*`); empty now means unset. The template shows `JWT_PRIVATE_KEY` as one single-quoted line; `SMOKE_INSECURE=1` lets the smoke test run against a local (self-signed) deploy. Found by a full local production deploy.
+- API docs page (`/api/v1/docs`) was blank: the strict Content-Security-Policy blocked Swagger UI's CDN script and inline start-up script. Only the docs page now allows them. `/` and `/docs` redirect to it, and the page has an "Authorize" dialog (CSRF token after login, or an API token).
+
+### Changed
+- Designer prompts carry only the segment's journey neighbourhood of the approved graph (`packages/graph/scope.py`) instead of the whole graph: smaller, cheaper prompts on big products; unlinked rules are always included.
+
+### Added
+- Production deployment: `deploy/compose.prod.yml` (one-shot `migrate` job before the API, api/orchestrator/worker from one image, Caddy with automatic TLS, SPA + API on one origin, unbuffered SSE, security headers, a separate mTLS listener for runners that sets `X-Client-Cert-Sha256` and strips it on the public site; read-only containers, dropped capabilities, no published DB/Redis ports, Redis password + AOF, Postgres role passwords from env), images `deploy/{api,web,runner}.Dockerfile`, `.env.production.example`, `make prod-config|prod-up|prod-migrate|smoke|backup`, `deploy/scripts/{backup,smoke}.sh`, release workflow pushing `smart-qa-{api,web,runner}` to GHCR on `vX.Y.Z`, CI builds all images and validates the prod compose. Every process refuses to start with unsafe `SAQ_ENV=prod` settings; `JWT_PRIVATE_KEY` may be a one-line `\\n`-escaped PEM. Docs 23 (§9 first install, §10 runner mTLS, §11 env) and 24 (real commands, routine operations).
+- M09c UI explorer (F04): `python -m apps.runner.explorer --env env_...` crawls the running app breadth-first within the allowed hosts (≤150 page visits, every navigation policy-checked, never clicks or submits; CAPTCHA/login walls stop the branch) and records screens, fields (type, required, min/max, length, options) and button names. `POST /runner/explorations` adds them as *pending* Screen/Field nodes (`origin: explorer`, `has_field` edges, de-duplicated) to the draft graph for Gate 1; `GET /runner/environments` for the runner. Observed nodes carry no quote, so they never justify an expected result.
+- Runs API and live events (M12): `POST /projects/{id}/runs` (regression run of approved cases once the pipeline is done: new `run_requested` transition DONE → COMPILE, `run.start` + Gate-3 precondition; optional `env_id` and `journeys`), `GET /runs`, `GET /runs/{run}` (per-case latest attempt, verdict, rule, confidence level, failure, evidence), `GET /evidence/{sha256}`, `GET /cases/{tc}/compiled.py` (the generated Playwright file), `GET /events` (SSE `pipeline` / `run` snapshots + pings). MCP `get_verdicts` (SUT text wrapped as untrusted) and `run_journeys` (refused unless `settings.mcp.allow_runs`). CLI `saq run [--journey] [--env] [--wait]` (exit 1 on Fail / Test Error) and `saq verdicts`.
+- M10b Judge worker (`job.judge`, US-07): applies the M05 rules per case, queues a clean re-run (attempt 2) for first failures and sends the pipeline back to Execute, then writes one verdict per case with its rule id, reason and confidence, drafts bugs for Fail verdicts (learned suppressions apply) and moves to Gate 4. `verdict.rule` is now NOT NULL (migration `0010`). Flake eval `python -m evals.run_flake_eval` on a 35-pair seed set: 91.4% accuracy, 0% false-bug rate (target ≥ 85%).
+- M10 runner (F15, F21, N18, N19) + T-103: runner registration (`POST /projects/{id}/runners`, token shown once, optional client-certificate pin `cert_sha256` checked against the proxy's `X-Client-Cert-Sha256`), runner protocol (`/runner/heartbeat`, `/runner/jobs/pull` lease, `PUT /runner/evidence/{sha256}` hash-checked, `/runner/jobs/{id}/result` idempotent), `job.execute` scheduler (one job per compiled case; not-compiled cases → error result), lease expiry and re-lease (killed runner), and the runner process `apps/runner` (fresh context + trace per job, policy check on the live element and every request, CAPTCHA/MFA/bot/login/env-down detectors, screenshot per step, secrets resolved and masked on the runner). Migration `0009` (`runner`, `runner_job`, `result.details`). Playwright Python dependency; CI installs Chromium for `-m browser` tests.
+- Compiler (F20, M10a): `job.compile` turns Gate-3 approved cases into plan-locked typed actions (`compiled/<case>.json`, what the runner executes) and a readable Playwright test file (`compiled/<case>.py`, `test_case.compiled_path`), then creates the `run` row and moves to execute. A deterministic step grammar (`packages/compiler`) handles the Designer's phrasing; the model is asked only for steps the grammar cannot map and may not change the others. Secrets stay `{{secret:name}}` and are read from the environment by generated code; imports are allow-listed. Target environment: `settings.default_env_id`, else the first non-production environment.
+- M05 verdict rules (`packages/verdicts`, N20/F22/F23): `decide(first, rerun, citation_verified)` applies J0-J7 in a fixed guard order (Blocked, Test Error, missing quote, then pass/fail/flaky) and stores the deciding rule id; a Pass without a verified quote and a checked expectation is impossible (exhaustive grid test). Flake features need noise evidence (timing, network, console), not just pass-on-retry. Confidence from fixed weighted signals. Shared execution contracts in `packages/contracts/run.py` (`CompiledCase`, `AttemptResult`, `VerdictDecision`).
+- N26 learning L2-lite (US-10): human decisions become lessons and code-enforced rules — dismissed bugs suppress the same failure's next draft (audited, citing the lesson), edited counts become hints on the next plan (never applied automatically), rejected graph nodes are told to the analyst, expected-behaviour lessons go to the designer. Lessons API with deactivate. Migration `0008`.
+
+### Added
+- T-105b breached-password check at sign-up: `BREACH_CHECK_MODE` off / online (HIBP range API with k-anonymity and padding, fails open on outage) / offline (local SHA-1 file for air-gapped installs).
+
+### Added
+- T-004 golden project 1 (shop): `PRD.md`, `openapi.yaml` (seeded PRD/API conflict on password length), hand-made `expected_graph.json`; `evals/scoring.py` (precision, recall, citation accuracy, conflict and vague-term checks) and `evals/run_graph_eval.py` (scores a live project through the API; exit 0 when docs/08 §6 targets are met).
+
+### Changed
+- OpenAPI rendering now lists inline JSON request-body fields with their constraints (`Body field password (string, optional, minLength 8, maxLength 128)`), so API limits can be cited and compared with documents. Offsets of OpenAPI sources ingested before this change differ; re-ingest them.
+
+### Added
+- T-204 embeddings: `LocalEmbedder` for OpenAI-compatible `/v1/embeddings` servers (Ollama, vLLM, llama.cpp, LM Studio), internal hosts only, 1024-d check, batching; the ingest worker stores chunk embeddings (failure keeps the source ready with a note); `similar_chunks` pgvector cosine search. Settings `EMBEDDING_URL`, `EMBEDDING_MODEL`.
+
+### Added
+- T-202 read-only Git import: `POST /projects/{id}/sources/repo`; worker shallow-clones (https only, no prompts, symlinks as plain files, token via git env config never argv, 120 s timeout), reads only regular text files inside the clone (size/count caps), extracts code facts (routes for FastAPI/Flask/Express/Django, HTML forms and inputs with limits, Pydantic `Field` limits, each with `file:line`) and Markdown docs into one citable source. SSRF guard in API and worker. `git` added to the image. Setting `GIT_READ_TOKEN`.
+
+### Added
+- T-105a two-factor sign-in: RFC 6238 TOTP, secrets encrypted with AES-256-GCM (`SAQ_ENCRYPTION_KEY`), `/auth/totp/setup|enable|disable`, login challenge with a 5-minute purpose-bound `mfa_token`, `/auth/login/mfa`; replayed codes refused; wrong codes count towards lockout. Migration `0007`.
+
+### Added
+- T-105c rate limits: 20 logins/min per IP, 600 requests/min per user, 30 job starts/min per project; 429 `RATE_LIMITED` with `Retry-After`. Memory backend (per process) or Redis (`RATE_LIMIT_BACKEND=redis`, shared across replicas). Limits configurable in settings.
+
+### Added
+- MCP preview (P5): `apps/mcp/server.py` with read-only tools `get_brief`, `plan_tests`, `understand_change` (diff → affected journeys with reasons), `saq mcp serve` (stdio); product brief `GET /projects/{id}/brief` (`packages/graph/brief.py`), change impact `packages/graph/impact.py`. MCP Python SDK 2.x.
+
+### Fixed
+- Diff parsing: `"" in "+-"` is true in Python, so blank lines were treated as changed lines; prefixes are now compared as a tuple.
+
+### Added
+- `saq` CLI (FR-17, `apps/cli/main.py`, Typer): `login` (token checked, config file 0600), `status`, `upload`, `event`, `plan`, `cases`, `bugs`, `report` (workbook / evidence pack), `audit verify` (exit 1 if broken); `--json` everywhere; `SAQ_URL` / `SAQ_TOKEN` env.
+
+### Added
+- N23 evidence pack: one self-contained HTML file per run (no script, every value redacted and HTML-escaped, verdict badges, expected-result quotes, SHA-256 evidence index); `GET /projects/{id}/runs/{run}/evidence-pack` (attachment) and stored by the report stage.
+
+### Added
+- M11 reporter: bug drafts from Fail verdicts (`packages/exporters/bug.py`, redacted, quote-cited), six-sheet run workbook (`packages/exporters/excel.py`: frozen headers, autofilter, verdict colours, formula-injection escaping, redaction), GitHub tracker adapter with duplicate search, bugs API (edit, duplicates, confirm, dismiss, Gate 4, `export.xlsx`), `job.report` worker (workbook to object storage, filing confirmed bugs). Setting `GITHUB_TOKEN`.
+
 ### Added
 - Designer stage: case contract (`packages/contracts/case.py`), dedupe + case codes (`packages/cases`), `job.design` worker (approved facts only, exact count with one shortfall re-request, code quote check → `verified` or `unable_to_verify`), case API with edits, batch review (422 `CITATION_UNVERIFIED` for unverified cases) and Gate 3.
 
