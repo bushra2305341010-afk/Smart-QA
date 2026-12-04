@@ -9,17 +9,33 @@ Smart Autonomous QA: an AI multi-agent QA platform for web apps. It understands 
 - Mentor: Md. Mahedi Hassan, Lecturer (Senior Scale), Dept. of SWE, DIU
 - Course: SE331 Design Capstone · 12-week MVP
 
-## ▶ Resume here (last session ended 2026-11-20)
-1. **Start Docker Desktop** (`open -a Docker`), then `cd capstone/Smart-QA`.
-2. **Sync:** `git fetch upstream && gh pr list --repo bushra2305341010-afk/Smart-QA --state all` to see which of PRs #6–#11 were merged.
-   - If merged into `main`: `git checkout main && git pull upstream main` and branch from `main`.
-   - If not merged: branch from the top of the stack (see the latest Status line for the branch). Note: PR #10 was merged into the M06 branch (not main); the rest of the stack is open.
-3. **Next task:** CLI (`apps/cli`, Typer: login with an API token, project status, upload, pipeline events, export) and the MCP preview (M12, shared; read-only tools first, `docs/13-mcp-connection.md`). Compile/execute/judge are Stuti's (M10 runner, M05 verdicts): her judge must call `apps.workers.reporter.draft_bugs` before `verdicts_ready`. M09c explorer waits for her M03 policy.
-   - Gotcha: in a user-scoped session RLS shows every project the user belongs to in `project`/`membership`; always filter those by project id. Build model calls with `ModelGateway(provider, prices, PostgresReplayCache, project_budget(...), PostgresRecorder)` from `apps/api/db/model_store.py`. Workers report job completion by calling `apps.orchestrator.engine.transition` with a `system` actor. DB integration tests: `docker compose up -d db` then `make test-int` (fixtures create a throwaway `saq_test` DB).
-4. Before each PR: `make test` (ruff, mypy --strict, pytest; keep 100% coverage on `packages/`), web `pnpm test && pnpm typecheck`, update docs/CHANGELOG/task board/dev log/this file, push branch to `upstream`, open PR with `--base <previous module branch>`.
-5. **Waiting on the user:** merge #6 → #11 in order with "Create a merge commit"; delete stale upstream branch `feat/T602-local-model`; Stuti starts M03 policy / M05 verdicts (don't build her modules: M03, M05, M07, M10, M12 UI).
+## ▶ Resume here (last session ended 2026-11-25)
+1. **Start Docker Desktop** (`open -a Docker`), `cd capstone/Smart-QA`, then `docker compose up -d db redis s3`.
+2. **Sync:** `git fetch upstream && gh pr list --repo bushra2305341010-afk/Smart-QA --state all`.
+   - Open stacked PRs **#6 → latest** (see Status) (PR #10 was merged into the M06 branch, not main). All CI green as of 2026-11-20.
+   - If they are merged into `main`: `git checkout main && git pull upstream main` and branch from `main`.
+   - If not: branch from the top of the stack (see the latest Status line).
+3. **What is built (all in review, 2026-11-27):** every planned MVP module. Stack: #6 M01 … #32 API docs → #33 M03 policy → #34 M05 verdicts → #35 compiler → #38 runner (+T-103) → #39 judge → #40 runs API/SSE/MCP/CLI → #41 T-203 vault → #42 M09c explorer → #44 production deployment (top: `feat/deploy-production`, which also merges #43 run dashboard (contains #37 web) and #36 school golden project). Siblings #36/#37 target `fix/api-docs-usable`; #43 targets `feat/M12-runs-api`.
+4. **Next tasks:**
+   - Watch CI on #37–#44 (the new `images` job builds the Docker images; never built locally because this machine had no network).
+   - Staging deploy with `deploy/compose.prod.yml` (docs/23 §9–§10) and `make smoke`.
+   - With a model key: golden-project evals (`python -m evals.run_graph_eval --golden evals/golden_projects/{shop,school}`), replace the synthetic flake seed set with human-confirmed labels.
+   - Known gaps (planned, documented): finer SSE events, `saq admin` commands, Trivy/SBOM, healer (F19), a11y scan (F25), React Flow graph canvas, i18n.
+5. **Waiting on the user:** merge #6 → #44 in order with "Create a merge commit" (#36 and #37 before #43/#44); recreate the old dev DB volume (`docker compose down -v`); delete stale branch `feat/T602-local-model`; remove `saq-testdb` when no longer needed.
+6. **Before each PR:** `make test` (ruff, mypy --strict, pytest; 100% coverage), plus a CI-like run `S3_ENDPOINT= S3_ACCESS_KEY= S3_SECRET_KEY= uv run pytest -o addopts=""` with `MIGRATION_DATABASE_URL` set; web `pnpm test && pnpm typecheck`; update docs/CHANGELOG/task board/dev log/this file **in a separate step before `git commit`**; push to `upstream`; open the PR with `--base <previous branch>`. CI fixes on a lower branch are merged up the stack (no force-push).
+
+### Code conventions learned
+- Build model calls with `apps/workers/gateway.py::gateway_factory` (provider by policy, `PostgresReplayCache`, `project_budget`, `PostgresRecorder`); prices only from `MODEL_PRICE_*`.
+- Workers finish stages by calling `apps.orchestrator.engine.transition` with a `system` actor; API gate endpoints call it in the same transaction as the data change.
+- In a user-scoped session RLS shows all of the user's projects in `project` / `membership`: always filter those by project id.
+- API routes are nested under `/projects/{project_id}` so `require()` scopes RLS first; `apps/api` must not import `apps/workers` (shared pure code goes in `packages/`).
+- Tests: inject `MemoryObjectStore()`; DB tests create a throwaway `saq_test` DB; the replay cache answers identical requests (clear `replay_cache` in tests that script different answers).
+- MCP SDK is 2.x: `from mcp.server.mcpserver import MCPServer`.
 
 ## Environment facts and gotchas
+- DB tests: run against the separate `saq-testdb` container (port 55432, user `saq_migrator`; password from `docker inspect saq-testdb`) via `MIGRATION_DATABASE_URL=...:55432/saq`, so helper agents or other runs that recreate `saq_test` on :5432 cannot interfere.
+- Playwright: Python package `playwright` (added 2026-11-25). Locally the runner and `-m browser` tests use the installed Google Chrome (`channel="chrome"` / `SAQ_BROWSER_CHANNEL=chrome`), no browser download needed.
+- Never `git add -A` here: `.claude/worktrees/` (helper-agent worktrees) is now git-ignored, but stage explicit paths.
 - Tools: uv (Python 3.12 venv), pnpm 12 (`apps/web/pnpm-workspace.yaml` approves esbuild builds), Docker Desktop. `gh` is logged in as **Lokkhita** (WRITE on upstream). Repo-local git identity = Lokkhita noreply email.
 - Remotes: `upstream` = bushra2305341010-afk/Smart-QA (push here), `origin` = old fork Lokkhita/Smart-QA (unused).
 - Local S3 = SeaweedFS on :8333 (keys in `deploy/seaweedfs/s3.json`); use boto3 with `request_checksum_calculation="when_required"`, not the AWS CLI (ADR-010).
@@ -86,6 +102,29 @@ After any change, update the matching doc (see `docs/20-continuous-update.md` §
 - DB: expand → migrate → contract; every table has `project_id` + RLS.
 
 ## Status (update as work progresses)
+- 2026-11-27: Local production deploy verified end to end (see dev log); fix for empty env values pushed to `feat/deploy-production` (#44).
+- 2026-11-27: Production deployment ready on `feat/deploy-production` (base `feat/M09c-explorer`; merges #43 run dashboard and #36 school). All planned MVP modules built; open PRs #6 → #44.
+- 2026-11-27: M09c explorer done (branch `feat/M09c-explorer`, base `feat/T203-identity-vault`). 1,964 tests.
+- 2026-11-27: T-203 vault done (branch `feat/T203-identity-vault`, base `feat/M12-runs-api`). M12 run dashboard UI being built by a helper agent on `feat/M12-run-dashboard` (M07 merged in).
+- 2026-11-27: Runs API + SSE + MCP/CLI runs done (branch `feat/M12-runs-api`, base `feat/M10b-judge`). 1,954 tests.
+- 2026-11-27: M10b Judge done (branch `feat/M10b-judge`, base `feat/M10-runner`).
+- 2026-11-27: M10 runner done (branch `feat/M10-runner`, base `feat/M10a-compiler`). 1,866 tests.
+- 2026-11-25: M10 runner in progress on `feat/M10-runner` (base `feat/M10a-compiler`): `runner`/`runner_job` tables + `result.details` (migration 0009), runner API (`/runner/heartbeat`, `jobs/pull`, `evidence/{sha256}`, `jobs/{id}/result`, registration/revoke), `job.execute` scheduler, runner process (`apps/runner`: policy hook, detectors, evidence, secrets masking, executor, main loop). 35 browser + 7 protocol tests green; one fixture-order issue left. PRs opened today: #33 M03, #34 M05, #35 compiler, #36 T-005, #37 M07 web.
+- 2026-11-25: M10a compiler done (branch `feat/M10a-compiler`, base `feat/M05-verdict-rules`). T-005 golden project 2 built by a helper agent on `feat/T005-golden-school` (base `fix/api-docs-usable`).
+- 2026-11-25: M05 verdict rules done (branch `feat/M05-verdict-rules`, base `feat/M03-safe-action-policy`).
+- 2026-11-25: M03 safe-action policy done (branch `feat/M03-safe-action-policy`, base `fix/api-docs-usable`). Nadia is now building Stuti's remaining modules too (M05, compiler, M10, judge, T-203, T-103, M07/M12 UI, T-005, M09c).
+- 2026-11-25: API docs page fixed (blank under CSP), `/` and `/docs` redirect, Authorize dialog (branch `fix/api-docs-usable`, base `feat/F11-scoped-design-context`). 1,669 tests. Local run: `uv run uvicorn apps.api.main:app --port 8000` → http://127.0.0.1:8000/docs.
+- 2026-11-24: Designer context scoped per journey (PR #31, branch `feat/F11-scoped-design-context`, base `feat/N26-lessons`). 1,668 tests.
+- 2026-11-24: N26 learning L2-lite done (PR #30, branch `feat/N26-lessons`, base `feat/T105b-breached-passwords`). 1,665 tests.
+- 2026-11-24: T-105b breached-password check done (PR #29, branch `feat/T105b-breached-passwords`, base `feat/T004-golden-shop`). 1,662 tests.
+- 2026-11-24: Resume notes consolidated. No new merges; open PRs #6–#28, all green. 1,657 tests, 100% coverage.
+- 2026-11-20: T-004 golden project 1 + eval scorer done (PR #28, branch `feat/T004-golden-shop`, base `feat/T204-embeddings`). 1,657 tests.
+- 2026-11-20: T-204 embeddings done (PR #27, branch `feat/T204-embeddings`, base `feat/T202-git-import`). 1,651 tests.
+- 2026-11-20: T-202 Git import done (PR #26, branch `feat/T202-git-import`, base `feat/T105a-totp`). CI fix (in-memory storage in API fixtures) merged up #22 → #25. 1,644 tests.
+- 2026-11-20: T-105a TOTP done (PR #25, branch `feat/T105a-totp`, base `feat/T105c-rate-limits`). 1,618 tests.
+- 2026-11-20: T-105c rate limits done (PR #24, branch `feat/T105c-rate-limits`, base `feat/M12-mcp-preview`). 1,607 tests.
+- 2026-11-20: MCP preview done (PR #23, branch `feat/M12-mcp-preview`, base `feat/M12-cli`). 1,602 tests, 100% coverage.
+- 2026-11-20: `saq` CLI done (PR #22, branch `feat/M12-cli`, base `feat/N23-evidence-pack`). 1,597 tests.
 - 2026-11-20: N23 evidence pack done (PR #21, branch `feat/N23-evidence-pack`, base `feat/M11-reporter`). 1,593 tests.
 - 2026-11-20: M11 reporter done (PR #20, branch `feat/M11-reporter`, base `feat/F11-designer-gate3`). 1,592 tests, 100% coverage.
 - 2026-11-20: Designer stage + Gate 3 done (PR #19, branch `feat/F11-designer-gate3`, base `feat/F08-planner-gate2`). 1,582 tests, 100% coverage. **Next: M11.**

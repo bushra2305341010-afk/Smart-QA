@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ACCESS_TTL = timedelta(minutes=15)
+MFA_TTL = timedelta(minutes=5)
 REFRESH_TTL = timedelta(days=7)
 PAT_PREFIX = "saq_pat_"
 ISSUER = "smart-qa"
@@ -54,6 +55,8 @@ class JwtSigner:
 
     @classmethod
     def from_pem(cls, pem: str) -> JwtSigner:
+        """Accepts a real multi-line PEM or a one-line `\\n`-escaped one (env files)."""
+        pem = pem.replace("\\n", "\n").strip() + "\n"
         key = serialization.load_pem_private_key(pem.encode(), password=None)
         if not isinstance(key, Ed25519PrivateKey):
             raise ValueError("JWT_PRIVATE_KEY must be an Ed25519 private key (PEM)")
@@ -85,5 +88,32 @@ class JwtSigner:
                 options={"require": ["exp", "iat", "sub", "sid", "iss"]},
             )
             return AccessClaims(uuid.UUID(data["sub"]), uuid.UUID(data["sid"]))
+        except (jwt.PyJWTError, ValueError) as exc:
+            raise InvalidTokenError(str(exc)) from exc
+
+    def issue_mfa(self, user_id: uuid.UUID, now: datetime | None = None) -> str:
+        """Short-lived proof that the password step passed; only good for /auth/login/mfa."""
+        issued = now or datetime.now(UTC)
+        payload = {
+            "iss": ISSUER,
+            "sub": str(user_id),
+            "purpose": "mfa",
+            "iat": issued,
+            "exp": issued + MFA_TTL,
+        }
+        return jwt.encode(payload, self._private, algorithm=_ALG, headers={"kid": self.kid})
+
+    def verify_mfa(self, token: str) -> uuid.UUID:
+        try:
+            data = jwt.decode(
+                token,
+                self._public,
+                algorithms=[_ALG],
+                issuer=ISSUER,
+                options={"require": ["exp", "sub", "purpose"]},
+            )
+            if data["purpose"] != "mfa":
+                raise InvalidTokenError("not an MFA token")
+            return uuid.UUID(data["sub"])
         except (jwt.PyJWTError, ValueError) as exc:
             raise InvalidTokenError(str(exc)) from exc
