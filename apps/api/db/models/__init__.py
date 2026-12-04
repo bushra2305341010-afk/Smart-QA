@@ -1,5 +1,6 @@
 """All ORM models. Importing this package registers every table on `Base.metadata`."""
 
+from apps.api.db.models.auth import ApiToken, AuthSession
 from apps.api.db.models.core import (
     AppUser,
     Chunk,
@@ -23,11 +24,13 @@ from apps.api.db.models.ops import (
     TrainedModel,
 )
 from apps.api.db.models.plan import Plan, Segment, Step, TestCase
-from apps.api.db.models.run import Bug, Evidence, Result, Run, Verdict
+from apps.api.db.models.run import Bug, Evidence, Result, Run, Runner, RunnerJob, Verdict
 
 __all__ = [
+    "ApiToken",
     "AppUser",
     "AuditEvent",
+    "AuthSession",
     "Bug",
     "Chunk",
     "Edge",
@@ -50,6 +53,8 @@ __all__ = [
     "ReplayCache",
     "Result",
     "Run",
+    "Runner",
+    "RunnerJob",
     "Segment",
     "Source",
     "Step",

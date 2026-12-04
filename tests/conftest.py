@@ -74,6 +74,26 @@ def app_engine(alembic_cfg: Config, test_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
+@pytest.fixture(scope="session")
+def system_engine(alembic_cfg: Config, test_url: str) -> Iterator[Engine]:
+    """Connections that act as the system role (outbox relay, recovery; ADR-012)."""
+    engine = create_engine(test_url)
+
+    @event.listens_for(engine, "connect")
+    def _as_system(dbapi_conn, _record):  # type: ignore[no-untyped-def]
+        with dbapi_conn.cursor() as cur:
+            cur.execute("SET ROLE saq_system")
+        dbapi_conn.commit()
+
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def system(system_engine: Engine) -> sessionmaker[Session]:
+    return make_session_factory(system_engine)
+
+
 @pytest.fixture
 def owner(owner_engine: Engine) -> sessionmaker[Session]:
     return make_session_factory(owner_engine)
@@ -96,7 +116,7 @@ def make_tenant(owner: sessionmaker[Session]):  # type: ignore[no-untyped-def]
 
     def _make(name: str = "Shop") -> Tenant:
         with owner.begin() as s:
-            user = AppUser(email=f"{uuid.uuid4().hex}@example.test", password_hash="x")
+            user = AppUser(email=f"{uuid.uuid4().hex}@example.com", password_hash="x")
             s.add(user)
             s.flush()
             project = Project(name=name, owner_id=user.id)
@@ -106,3 +126,7 @@ def make_tenant(owner: sessionmaker[Session]):  # type: ignore[no-untyped-def]
             return Tenant(user.id, project.id)
 
     return _make
+
+
+# Real-browser fixtures for runner tests (`-m browser`), registered once for the session.
+from tests.runner.site import chromium, site  # noqa: E402, F401

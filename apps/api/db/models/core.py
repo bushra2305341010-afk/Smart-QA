@@ -3,9 +3,20 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import ForeignKey, Index, Integer, LargeBinary, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +46,10 @@ class AppUser(Timestamped, Base):
     status: Mapped[str] = mapped_column(
         choice("user_status", "active", "disabled"), default="active", server_default="active"
     )
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # replay protection
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Project(Timestamped, Base):
@@ -96,6 +111,10 @@ class Source(ProjectScoped, Base):
         default="pending",
         server_default="pending",
     )
+    filename: Mapped[str | None] = mapped_column(Text)
+    size: Mapped[int | None] = mapped_column(Integer)
+    text_key: Mapped[str | None] = mapped_column(Text)  # normalised text in object storage
+    error: Mapped[str | None] = mapped_column(Text)
 
 
 class Chunk(ProjectScoped, Base):

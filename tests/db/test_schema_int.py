@@ -31,14 +31,15 @@ def test_every_table_has_rls_forced_with_a_policy(owner: sessionmaker[Session]) 
         rows = s.execute(
             text(
                 "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,"
-                " (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies"
+                " (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid"
+                " AND p.polname = 'project_isolation') AS policies"
                 " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
                 " WHERE n.nspname = 'public' AND c.relkind = 'r'"
             )
         ).all()
     found = {r.relname: r for r in rows}
     for name in Base.metadata.tables:
-        if name == "app_user":
+        if name in {"app_user", "auth_session", "api_token"}:
             continue
         row = found[name]
         assert row.relrowsecurity and row.relforcerowsecurity and row.policies == 1, name
