@@ -1,7 +1,11 @@
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Theme = "system" | "light" | "dark";
 const KEY = "saq-theme";
+const NEXT: Record<Theme, Theme> = { system: "light", light: "dark", dark: "system" };
+const ICON = { system: Monitor, light: Sun, dark: Moon } as const;
+const NAME = { system: "System", light: "Light", dark: "Dark" } as const;
 
 function stored(): Theme {
   try {
@@ -12,7 +16,7 @@ function stored(): Theme {
   }
 }
 
-/** Picks light/dark tokens via html[data-theme]; "system" follows prefers-color-scheme. */
+/** One button cycles System → Light → Dark; "system" follows prefers-color-scheme. */
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>(stored);
   useEffect(() => {
@@ -25,14 +29,17 @@ export function ThemeToggle() {
       // Storage can be blocked; the theme still applies for this visit.
     }
   }, [theme]);
+  const Icon = ICON[theme];
+  const next = NEXT[theme];
   return (
-    <label className="flex items-center gap-1 text-sm">
-      <span className="sr-only">Colour theme</span>
-      <select className="field w-28" value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-      </select>
-    </label>
+    <button
+      type="button"
+      className="icon-btn"
+      aria-label={`Colour theme: ${NAME[theme]}. Switch to ${NAME[next]}`}
+      title={`Theme: ${NAME[theme]}`}
+      onClick={() => setTheme(next)}
+    >
+      <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
+    </button>
   );
 }

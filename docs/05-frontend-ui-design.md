@@ -113,18 +113,31 @@ Severity: Critical `#7F1D1D`, High `#B91C1C`, Medium `#B45309`, Low `#475569`.
 ## 4. Layout
 
 ```
+Tablet and desktop (≥ 768 px)
 ┌──────┬───────────────────────────────────────────────────────────┐
-│ Nav  │ Top bar: project switcher · stage stepper · cost meter · user│
+│ Nav  │ Top bar: project switcher · cost meter · theme · user     │
 │ rail ├───────────────────────────────────────────────────────────┤
-│      │ Page header: title · primary action (Approve) · filters   │
-│ 64px │ ┌───────────────────────────┬──────────────────────────┐ │
-│      │ │ Main list / canvas        │ Detail panel (source     │ │
-│      │ │ (table, graph)            │ quote, evidence, history)│ │
-│      │ └───────────────────────────┴──────────────────────────┘ │
+│ 72px │ Stage stepper (in a project): Ingest → … → Report, G1–G4  │
+│      ├───────────────────────────────────────────────────────────┤
+│      │ Page (max 1280 px): title · primary action · content      │
 └──────┴───────────────────────────────────────────────────────────┘
+
+Phone (< 768 px)
+┌───────────────────────────────────┐
+│ ☰ menu · project switcher · theme · sign out │
+│ Stage stepper (scrolls sideways)  │
+│ Page                              │
+└───────────────────────────────────┘
+☰ opens the same links in a slide-over drawer (Radix Dialog: focus trap, Escape closes).
 ```
 
-The **stage stepper** (Ingest → Understand → Plan → Design → Run → Report) is always visible; a lock icon shows unapproved gates.
+- The **stage stepper** is always visible inside a project; a lock icon and a `G1`–`G4` tag mark unapproved gates. It scrolls sideways on narrow screens instead of wrapping.
+- Shell code: `src/app/AppShell.tsx`, `NavRail.tsx` (rail + shared `NavLinks`), `MobileNav.tsx` (drawer), `TopBar.tsx`, `BrandMark.tsx`.
+- Icons are **lucide-react** SVGs (stroke 1.75–2.25), never emoji or text symbols.
+- Touch targets are 44 px on phones (`.btn`, `.field`, `.icon-btn`), 36 px from 768 px up.
+- Tailwind colours are CSS tokens; the opacity modifier works on them (`bg-primary/10` → `color-mix`), so dark mode stays a token swap.
+- Motion is limited to 150–200 ms colour/opacity/transform changes and is switched off under `prefers-reduced-motion`.
+- Fonts are system/Inter with no web-font download (the app must work air-gapped, P4).
 
 ## 5. Screens
 
@@ -176,3 +189,4 @@ apps/web/src/
 - [ ] Empty, loading, error states
 - [ ] Strings in i18n file
 - [ ] Playwright E2E for the main path
+- [ ] Ran in a browser and screenshotted at **375, 768 and 1440 px**: no sideways scroll, no clipped text, no console errors (a screen is never done on code alone)

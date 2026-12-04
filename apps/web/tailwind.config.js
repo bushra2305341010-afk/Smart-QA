@@ -1,5 +1,9 @@
 /** Tailwind maps every colour to a CSS token (src/styles/tokens.css), so dark mode is a token swap. */
-const token = (name) => `var(--${name})`;
+// A function colour lets Tailwind's opacity modifier work on tokens (bg-primary/10).
+const token = (name) => ({ opacityValue }) =>
+  opacityValue === undefined || opacityValue === "1"
+    ? `var(--${name})`
+    : `color-mix(in srgb, var(--${name}) calc(${opacityValue} * 100%), transparent)`;
 
 /** @type {import('tailwindcss').Config} */
 export default {
