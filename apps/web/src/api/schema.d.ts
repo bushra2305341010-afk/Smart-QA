@@ -999,6 +999,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runner/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runner Environments */
+        get: operations["runner_environments_api_v1_runner_environments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runner/explorations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Exploration
+         * @description Observed Screens/Fields become *pending* nodes of the draft graph for Gate 1 review.
+         *     They carry no quote, so they never justify an expected result on their own.
+         */
+        post: operations["submit_exploration_api_v1_runner_explorations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -1500,6 +1538,42 @@ export interface components {
             /** Step N */
             step_n?: number | null;
         };
+        /** Exploration */
+        Exploration: {
+            /** Base Url */
+            base_url: string;
+            /** Screens */
+            screens?: components["schemas"]["ObservedScreen"][];
+            /**
+             * Steps
+             * @default 0
+             */
+            steps: number;
+            /** Blocked */
+            blocked?: string[];
+            /**
+             * Budget Exhausted
+             * @default false
+             */
+            budget_exhausted: boolean;
+        };
+        /** ExplorationIn */
+        ExplorationIn: {
+            /** Env Id */
+            env_id: string;
+            exploration: components["schemas"]["Exploration"];
+        };
+        /** ExplorationOut */
+        ExplorationOut: {
+            /** Graph Version */
+            graph_version: number;
+            /** Screens Added */
+            screens_added: number;
+            /** Fields Added */
+            fields_added: number;
+            /** Skipped Existing */
+            skipped_existing: number;
+        };
         /** Failure */
         Failure: {
             /**
@@ -1552,7 +1626,7 @@ export interface components {
             role_name: string;
             /**
              * Secret Ref
-             * @description Vault reference, write-only
+             * @description Where the runner finds the login: `vault:<name>` (runner's encrypted vault) or `env:<name>` (SAQ_SECRET_<NAME>). Never the secret itself. Write-only.
              */
             secret_ref: string;
         };
@@ -1673,6 +1747,47 @@ export interface components {
             review_status: string;
             /** Citations */
             citations: components["schemas"]["CitationOut"][];
+        };
+        /** ObservedField */
+        ObservedField: {
+            /** Label */
+            label: string;
+            /**
+             * Input Type
+             * @default text
+             */
+            input_type: string;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+            /** Min */
+            min?: string | null;
+            /** Max */
+            max?: string | null;
+            /** Max Length */
+            max_length?: number | null;
+            /** Options */
+            options?: string[];
+        };
+        /** ObservedScreen */
+        ObservedScreen: {
+            /** Path */
+            path: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Headings */
+            headings?: string[];
+            /** Fields */
+            fields?: components["schemas"]["ObservedField"][];
+            /** Actions */
+            actions?: string[];
+            /** Links */
+            links?: string[];
         };
         /** Page[ChunkOut] */
         Page_ChunkOut_: {
@@ -1896,6 +2011,23 @@ export interface components {
              */
             token: string;
         };
+        /** RunnerEnvOut */
+        RunnerEnvOut: {
+            /** Kind */
+            kind: string;
+            /** Base Url */
+            base_url: string;
+            /** Allowed Hosts */
+            allowed_hosts: string[];
+            /** Safe Actions */
+            safe_actions: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** RunnerIn */
         RunnerIn: {
             /** Name */
@@ -2014,6 +2146,11 @@ export interface components {
              * Format: date-time
              */
             entered_at: string;
+            /**
+             * Reason
+             * @description Why the stage failed (only on a failed current stage)
+             */
+            reason?: string | null;
         };
         /** StepOut */
         StepOut: {
@@ -4031,6 +4168,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runner_environments_api_v1_runner_environments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerEnvOut"][];
+                };
+            };
+        };
+    };
+    submit_exploration_api_v1_runner_explorations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExplorationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplorationOut"];
                 };
             };
             /** @description Validation Error */

@@ -14,6 +14,7 @@ from apps.workers.analyst import handle_understand_job
 from apps.workers.designer import handle_design_job
 from apps.workers.gateway import gateway_factory
 from apps.workers.planner import handle_plan_job
+from packages.model_gateway.types import ProviderError
 from tests.model_gateway.fakes import FakeProvider, ok
 from tests.workers.test_analyst_int import SETTINGS, _ingest, env, extraction, n  # noqa: F401
 
@@ -234,12 +235,25 @@ def test_designer_failures(env, app, owner) -> None:  # type: ignore[no-untyped-
                 project_id=puid, stage="design", status="queued", entered_at=datetime.now(UTC)
             )
         )
+    with owner.begin() as s:  # the empty batch above is cached for this exact request
+        s.execute(text("DELETE FROM replay_cache"))
+    _design(app, store, puid, ProviderError("Claude API error (APIConnectionError): timed out"))
+    audit = client.get(f"{V1}/projects/{pid}/audit?limit=200").json()["items"]
+    assert audit[-1]["payload"]["reason"].startswith("Model unavailable: Claude API error")
+
+    with project_session(app, puid) as s:
+        s.add(
+            PipelineState(
+                project_id=puid, stage="design", status="queued", entered_at=datetime.now(UTC)
+            )
+        )
         s.get_one(Project, puid).settings = {"budget_monthly_usd": 0}
     with owner.begin() as s:  # cached answers cost nothing, so clear them to hit the budget
         s.execute(text("DELETE FROM replay_cache"))
     _design(app, store, puid)
     audit = client.get(f"{V1}/projects/{pid}/audit?limit=200").json()["items"]
     assert audit[-1]["payload"]["reason"] == "Monthly model budget reached"
+
     client.post(f"{V1}/projects/{pid}/pipeline/events", json={"event": "cancel"})
     _design(app, store, puid)  # pipeline cancelled: nothing breaks
 

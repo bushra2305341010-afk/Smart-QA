@@ -37,6 +37,18 @@ describe("SetupPage", () => {
     await expectNoAxeViolations(view.container);
   });
 
+  it("explains that pending sources are read when the pipeline starts", async () => {
+    mockApi(
+      routes({
+        [`GET /projects/${PID}/sources`]: {
+          body: { items: [{ ...source, kind: "repo", status: "pending", filename: "https://github.com/org/shop" }], next_cursor: null },
+        },
+      }),
+    );
+    const view = renderApp(`/projects/${PID}/setup`);
+    expect(await view.findByText(/Pending sources are read when the pipeline runs/)).toBeInTheDocument();
+  });
+
   it("shows empty states and starts the pipeline", async () => {
     const calls = mockApi(
       routes({
@@ -58,11 +70,18 @@ describe("SetupPage", () => {
   it("retries a failed stage and shows refusals", async () => {
     mockApi(
       routes({
-        [`GET /projects/${PID}/pipeline`]: { body: { current: { stage: "understand", status: "failed", entered_at: "" }, history: [] } },
+        [`GET /projects/${PID}/pipeline`]: {
+          body: {
+            current: { stage: "understand", status: "failed", entered_at: "", reason: "Model unavailable: connection refused" },
+            history: [],
+          },
+        },
         [`POST /projects/${PID}/pipeline/events`]: { status: 402, body: errorBody("BUDGET_EXCEEDED", "Budget cap reached") },
       }),
     );
     renderApp(`/projects/${PID}/setup`);
+    expect(await screen.findByText(/Model unavailable: connection refused/)).toBeInTheDocument();
+    expect(screen.getByText(/Start the model server/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Retry stage" }));
     expect(await screen.findByText("Budget cap reached")).toBeInTheDocument();
   });
@@ -96,6 +115,23 @@ describe("SetupPage", () => {
     expect(calls.find((c) => c.path.endsWith("/sources/repo"))!.body).toEqual({ url: "https://github.com/org/shop", ref: "main" });
   });
 
+  it("accepts a local address without http://", async () => {
+    const env = { id: "env_1", name: "My app", kind: "local", base_url: "http://localhost:3000/", allowed_hosts: ["localhost"], safe_actions: {} };
+    const calls = mockApi(routes({ [`POST /projects/${PID}/environments`]: { status: 201, body: env } }));
+    renderApp(`/projects/${PID}/setup`);
+    await userEvent.type(await screen.findByLabelText("Name"), "My app");
+    await userEvent.selectOptions(screen.getByLabelText("Kind"), "local");
+    expect(screen.getByText(/Runs on your computer/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Base URL"), "localhost:3000");
+    await userEvent.click(screen.getByRole("button", { name: "Add environment" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/environments"))).toBe(true));
+    expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/environments"))!.body).toEqual({
+      name: "My app",
+      kind: "local",
+      base_url: "http://localhost:3000",
+    });
+  });
+
   it("adds an environment and warns about production", async () => {
     const calls = mockApi(
       routes({
@@ -105,7 +141,7 @@ describe("SetupPage", () => {
     renderApp(`/projects/${PID}/setup`);
     await userEvent.type(await screen.findByLabelText("Name"), "Prod");
     await userEvent.selectOptions(screen.getByLabelText("Kind"), "production");
-    expect(screen.getByText(/Production environments need the Owner role/)).toBeInTheDocument();
+    expect(screen.getByText(/Your live site. Tests are blocked/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Base URL"), "https://shop.test");
     await userEvent.click(screen.getByRole("button", { name: "Add environment" }));
     expect(await screen.findByText("Your role lacks this permission")).toBeInTheDocument();

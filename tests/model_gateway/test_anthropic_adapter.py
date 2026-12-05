@@ -1,7 +1,11 @@
 from types import SimpleNamespace
 
+import anthropic
+import httpx
+import pytest
+
 from packages.model_gateway.anthropic_adapter import FALLBACK_BETA, AnthropicProvider
-from packages.model_gateway.types import ProviderCall
+from packages.model_gateway.types import ProviderCall, ProviderError
 
 
 class FakeMessages:
@@ -104,3 +108,13 @@ def test_default_client_is_the_official_sdk(monkeypatch) -> None:
     provider = AnthropicProvider()
     assert isinstance(provider.client, anthropic.Anthropic)
     assert provider.model == "claude-opus-5-5"
+
+
+def test_api_errors_become_provider_errors() -> None:
+    class Down:
+        def create(self, **kwargs: object) -> None:
+            raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.example"))
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=Down()), messages=FakeCount())
+    with pytest.raises(ProviderError, match="APIConnectionError"):
+        AnthropicProvider(client=client).complete(CALL)  # type: ignore[arg-type]

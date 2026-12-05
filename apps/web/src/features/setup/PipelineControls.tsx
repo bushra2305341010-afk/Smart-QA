@@ -21,6 +21,16 @@ export function PipelineControls({ pid }: { pid: string }) {
           ? `Stage: ${current.stage.replace(/_/g, " ")} · ${current.status.replace(/_/g, " ")}`
           : "Not started. Add sources first, then start."}
       </p>
+      {current?.status === "failed" && current.reason ? (
+        <p role="alert" className="m-0 mb-3 rounded border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
+          <strong>Why it stopped:</strong> {current.reason}
+          {/model unavailable/i.test(current.reason) ? (
+            <span className="mt-1 block text-xs text-text">
+              Start the model server (for example Ollama), then click Retry stage.
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {canStart ? (
           <button type="button" className="btn-primary" disabled={event.isPending} onClick={() => event.mutate("start")}>

@@ -9,14 +9,17 @@ from packages.model_gateway.types import ProviderCall, ProviderResponse, Usage
 
 @dataclass
 class FakeProvider:
-    responses: list[ProviderResponse]
+    responses: list[ProviderResponse | Exception]  # an exception is raised instead of answering
     model: str = "fake-model"
     token_estimate: int = 1_000
     calls: list[ProviderCall] = field(default_factory=list)
 
     def complete(self, call: ProviderCall) -> ProviderResponse:
         self.calls.append(call)
-        return self.responses.pop(0)
+        answer = self.responses.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def count_tokens(self, call: ProviderCall) -> int:
         return self.token_estimate

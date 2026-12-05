@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from packages.model_gateway.types import ProviderCall, ProviderResponse, Usage
+from packages.model_gateway.types import ProviderCall, ProviderError, ProviderResponse, Usage
 
 _FINISH_TO_STOP = {
     "stop": "end_turn",
@@ -28,7 +28,7 @@ _FINISH_TO_STOP = {
 _CHARS_PER_TOKEN = 3
 
 
-class LocalModelError(Exception):
+class LocalModelError(ProviderError):
     """The local model server failed, was unreachable or returned an unexpected body."""
 
 

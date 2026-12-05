@@ -120,6 +120,12 @@ export function SourcesPanel({ pid }: { pid: string }) {
             </tbody>
           </table>
         )}
+        {sources.data?.items.some((s) => s.status === "pending") ? (
+          <p className="m-0 mt-2 text-xs text-muted">
+            Pending sources are read when the pipeline runs: click <strong>Start pipeline</strong> below (or Retry if it
+            stopped). A repository is cloned at that point.
+          </p>
+        ) : null}
       </div>
     </section>
   );

@@ -20,6 +20,30 @@ def make_engine(url: str) -> Engine:
     return create_engine(url, pool_pre_ping=True)
 
 
+class RlsBypassError(RuntimeError):
+    """The runtime database role would skip row-level security (superuser or BYPASSRLS)."""
+
+
+ROLE_CHECK = text(
+    "SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+)
+
+
+def assert_rls_enforced(engine: Engine) -> None:
+    """Refuse to serve if the connection's role bypasses RLS: every project would see every
+    other project's rows. Seen on old local volumes where `saq_app` was the bootstrap superuser."""
+    with engine.connect() as conn:
+        name, superuser, bypass = conn.execute(ROLE_CHECK).one()
+    if superuser or bypass:
+        raise RlsBypassError(
+            f"Database role '{name}' is a superuser or has BYPASSRLS, so row-level security is "
+            "off and projects can read each other's data. Connect as the non-superuser runtime "
+            "role (saq_app for the API, saq_worker for workers). On an old local volume: "
+            "`docker compose down -v`, `docker compose up -d db redis s3`, then "
+            "`uv run alembic upgrade head`."
+        )
+
+
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(engine, expire_on_commit=False)
 

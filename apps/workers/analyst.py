@@ -197,6 +197,8 @@ def understand(
             result = gateway.generate(TASK, request, Extraction)
             if result.status == "budget_exceeded":
                 raise AnalystError("Monthly model budget reached")
+            if result.status == "unavailable":
+                raise AnalystError(f"Model unavailable: {result.detail}")
             if result.status != "ok" or result.output is None:
                 log.warning(
                     "analyst call failed for %s: %s %s", label, result.status, result.detail

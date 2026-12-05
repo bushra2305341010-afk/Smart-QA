@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,7 @@ from apps.api import errors
 from apps.api.auth.breached import BreachChecker, NoCheck, OfflineChecker, OnlineChecker
 from apps.api.auth.tokens import JwtSigner
 from apps.api.crypto import SecretBox
-from apps.api.db.session import make_engine, make_session_factory
+from apps.api.db.session import assert_rls_enforced, make_engine, make_session_factory
 from apps.api.health import check_dependencies
 from apps.api.ratelimit import MemoryRateLimiter, RateLimiter, RedisRateLimiter
 from apps.api.routers import (
@@ -124,14 +125,24 @@ def create_app(
 ) -> FastAPI:
     """Build the FastAPI application. Tests inject a session factory and signer."""
     settings = get_settings()
+    engine = None
+    if session_factory is None and settings.database_url:
+        engine = make_engine(settings.database_url)
+        session_factory = make_session_factory(engine)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if engine is not None:  # injected factories (tests) are trusted
+            assert_rls_enforced(engine)
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Smart Autonomous QA API",
         version="0.1.0",
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs",
     )
-    if session_factory is None and settings.database_url:
-        session_factory = make_session_factory(make_engine(settings.database_url))
     check_production(settings)
     app.state.session_factory = session_factory
     app.state.jwt_signer = jwt_signer or _signer(settings)

@@ -2,8 +2,16 @@ import { useState, type FormEvent } from "react";
 import { useCreateEnvironment, useEnvironments } from "../../api/projects";
 import type { EnvironmentIn } from "../../api/types";
 import { EmptyState, ErrorState, LoadingState } from "../../components/States";
+import { normalizeBaseUrl } from "../../lib/url";
 
 const KINDS: EnvironmentIn["kind"][] = ["local", "staging", "public", "production"];
+
+const KIND_HELP: Record<EnvironmentIn["kind"], string> = {
+  local: "Runs on your computer, e.g. http://localhost:3000. The runner must run on the same machine.",
+  staging: "A test server, e.g. https://staging.example.com.",
+  public: "A public URL that is not your live site, such as a demo or preview deploy.",
+  production: "Your live site. Tests are blocked unless safe actions allow production; Owner only.",
+};
 
 /** Where tests run. The base URL's host is added to the allowed hosts; production needs Owner. */
 export function EnvironmentsPanel({ pid }: { pid: string }) {
@@ -16,7 +24,7 @@ export function EnvironmentsPanel({ pid }: { pid: string }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate(
-      { name: name.trim(), kind, base_url: baseUrl.trim() },
+      { name: name.trim(), kind, base_url: normalizeBaseUrl(baseUrl) },
       {
         onSuccess: () => {
           setName("");
@@ -62,8 +70,12 @@ export function EnvironmentsPanel({ pid }: { pid: string }) {
           <input
             id="env-url"
             className="field"
-            type="url"
-            placeholder="https://staging.example.com"
+            type="text"
+            inputMode="url"
+            autoComplete="url"
+            spellCheck={false}
+            aria-describedby="env-kind-help"
+            placeholder={kind === "local" ? "localhost:3000" : "https://staging.example.com"}
             required
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
@@ -73,9 +85,9 @@ export function EnvironmentsPanel({ pid }: { pid: string }) {
           Add environment
         </button>
       </form>
-      {kind === "production" ? (
-        <p className="m-0 mt-2 text-xs text-flaky">Production environments need the Owner role and run safe actions only.</p>
-      ) : null}
+      <p id="env-kind-help" className={`m-0 mt-2 text-xs ${kind === "production" ? "text-flaky" : "text-muted"}`}>
+        {KIND_HELP[kind]} You can leave out http:// or https://.
+      </p>
       {create.error ? (
         <div className="mt-2">
           <ErrorState error={create.error} title="Could not add the environment" />

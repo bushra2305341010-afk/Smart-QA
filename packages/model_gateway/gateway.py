@@ -29,6 +29,7 @@ from packages.model_gateway.types import (
     ModelProvider,
     ModelRequest,
     ProviderCall,
+    ProviderError,
     Recorder,
     TaskSpec,
     Usage,
@@ -144,7 +145,11 @@ class ModelGateway:
         attempts = 0
         while attempts < self.max_attempts:
             attempts += 1
-            resp = self.provider.complete(call)
+            try:
+                resp = self.provider.complete(call)
+            except ProviderError as exc:
+                status, detail = "unavailable", str(exc)[:_MAX_ERROR_CHARS]
+                break
             usage = usage + resp.usage
             model = resp.model
             if resp.stop_reason == "refusal":
