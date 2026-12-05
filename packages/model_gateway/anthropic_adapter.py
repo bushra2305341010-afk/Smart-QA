@@ -14,7 +14,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from packages.model_gateway.types import ProviderCall, ProviderResponse, Usage
+import anthropic
+
+from packages.model_gateway.types import ProviderCall, ProviderError, ProviderResponse, Usage
 
 DEFAULT_MODEL = "claude-opus-5-5"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -68,7 +70,10 @@ class AnthropicProvider:
         if self.fallbacks:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
-        resp = self.client.beta.messages.create(**kwargs)
+        try:
+            resp = self.client.beta.messages.create(**kwargs)
+        except anthropic.APIError as exc:  # the SDK has already retried transient errors
+            raise ProviderError(f"Claude API error ({type(exc).__name__}): {exc}") from exc
 
         text = "".join(block.text for block in resp.content if block.type == "text")
         u = resp.usage

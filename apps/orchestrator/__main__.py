@@ -8,7 +8,7 @@ import threading
 
 import redis
 
-from apps.api.db.session import make_engine, make_session_factory
+from apps.api.db.session import assert_rls_enforced, make_engine, make_session_factory
 from apps.api.settings import check_production, get_settings
 from apps.orchestrator.recover import recover
 from apps.orchestrator.relay import RedisPublisher, serve
@@ -20,7 +20,9 @@ def main() -> None:  # pragma: no cover - process wiring; parts are tested separ
     check_production(settings)
     if not settings.worker_database_url or not settings.redis_url:
         raise SystemExit("Set WORKER_DATABASE_URL and REDIS_URL")
-    factory = make_session_factory(make_engine(settings.worker_database_url))
+    engine = make_engine(settings.worker_database_url)
+    assert_rls_enforced(engine)
+    factory = make_session_factory(engine)
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())

@@ -5,7 +5,13 @@ from packages.contracts.plan import PriceTable
 from packages.model_gateway.cache import InMemoryReplayCache
 from packages.model_gateway.cost import Budget
 from packages.model_gateway.gateway import ModelGateway
-from packages.model_gateway.types import ModelRequest, ProviderResponse, TaskSpec, Usage
+from packages.model_gateway.types import (
+    ModelRequest,
+    ProviderError,
+    ProviderResponse,
+    TaskSpec,
+    Usage,
+)
 from tests.model_gateway.fakes import FakeProvider, ok
 
 PRICES = PriceTable(
@@ -134,3 +140,13 @@ def test_cost_accumulates_in_budget() -> None:
 def test_max_attempts_bounds(bad: int) -> None:
     with pytest.raises(ValueError, match="max_attempts"):
         _gw(FakeProvider([]), max_attempts=bad)
+
+
+def test_provider_failure_is_reported_as_unavailable_not_raised() -> None:
+    records: list = []
+    p = FakeProvider([ProviderError("local model server unreachable: refused")])
+    res = _gw(p, records=records).generate(TASK, _req(), Case)
+    assert res.status == "unavailable" and res.output is None and res.attempts == 1
+    assert res.detail == "local model server unreachable: refused"
+    [rec] = records
+    assert rec.status == "unavailable" and rec.cost_usd == 0

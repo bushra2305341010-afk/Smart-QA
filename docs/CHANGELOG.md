@@ -5,6 +5,15 @@ Sections: Added, Changed, Fixed, Security, Removed, Deprecated.
 
 ## [Unreleased]
 
+### Security
+- API, worker and orchestrator refuse to start when their database role is a superuser or has BYPASSRLS (`assert_rls_enforced`). An old local volume made `saq_app` the bootstrap superuser, so every account saw every project's sources, environments and pipeline history.
+
+### Fixed
+- An unreachable model (local server down, Claude API error) no longer leaves a stage "running" while the worker retries forever: the gateway returns status `unavailable`, the analyst/designer fail the stage with "Model unavailable: …", and `GET /pipeline` returns that `reason`, shown on the Setup screen with a Retry hint.
+- Environment form accepts `localhost:3000` (it was a browser `type=url` field that silently refused addresses without `http://`); local addresses get `http://`, others `https://`. Each kind now has a one-line explanation.
+- Setup explains that pending sources (including repositories) are read when the pipeline starts.
+- Setup guide: correct local commands (Redis Streams worker, not Celery), required worker settings, local model setup, and troubleshooting rows.
+
 ### Changed
 - Web app shell is responsive and less cluttered: below 768 px the nav rail becomes a menu button with a slide-over drawer (focus trap, Escape closes); the top bar is one row (switcher, cost, theme, user) with the stage stepper on its own row that scrolls sideways; lucide SVG icons replace emoji/text symbols; theme is a single cycle button; sign-in and registration use a two-panel layout that states the product's promises; styled file picker; 44 px touch targets on phones; reduced-motion support; SVG favicon. Tailwind token colours now accept opacity modifiers.
 

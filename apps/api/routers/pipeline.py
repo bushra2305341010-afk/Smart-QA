@@ -11,10 +11,11 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from apps.api import ids
 from apps.api.auth.deps import ProjectContext, require
-from apps.api.db.models import PipelineState
+from apps.api.db.models import AuditEvent, PipelineState
 from apps.api.errors import ApiError
 from apps.api.ratelimit import enforce
 from apps.api.settings import get_settings
@@ -30,6 +31,9 @@ class StateOut(BaseModel):
     stage: str
     status: str
     entered_at: datetime
+    reason: str | None = Field(
+        default=None, description="Why the stage failed (only on a failed current stage)"
+    )
 
 
 class PipelineOut(BaseModel):
@@ -49,9 +53,19 @@ def _out(state: PipelineState) -> StateOut:
 def get_pipeline(ctx: ProjectContext = Depends(require("project.view"))) -> PipelineOut:
     with ctx.session() as s:
         states = engine.history(s)
-    return PipelineOut(
-        current=_out(states[-1]) if states else None, history=[_out(x) for x in states]
-    )
+        current = _out(states[-1]) if states else None
+        if current is not None and current.status == "failed":
+            last = s.scalar(
+                select(AuditEvent.payload)
+                .where(
+                    AuditEvent.project_id == ctx.project_id,
+                    AuditEvent.action == "pipeline.job_failed",
+                )
+                .order_by(AuditEvent.seq.desc())
+                .limit(1)
+            )
+            current.reason = (last or {}).get("reason") or None
+    return PipelineOut(current=current, history=[_out(x) for x in states])
 
 
 @router.post("/projects/{project_id}/pipeline/events")

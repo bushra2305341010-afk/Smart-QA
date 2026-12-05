@@ -103,6 +103,7 @@ After any change, update the matching doc (see `docs/20-continuous-update.md` §
 - DB: expand → migrate → contract; every table has `project_id` + RLS.
 
 ## Status (update as work progresses)
+- 2026-12-05: Local dev volume recreated (saq_app was superuser → cross-project leak). RLS start-up guard, model-unavailable failures with reason, localhost-friendly environment form (branch `fix/rls-guard-local-dev`, base `feat/web-responsive-shell`). Local model: Ollama `qwen3:8b` (user installs Ollama). 2,032 Python + 125 web tests.
 - 2026-12-05: All PRs up to #44 are merged into `main`. Web shell made responsive and redesigned (branch `feat/web-responsive-shell`, base `main`); checked by screenshots at 375/768/1440 px. 115 web tests.
 - 2026-11-27: Local production deploy verified end to end (see dev log); fix for empty env values pushed to `feat/deploy-production` (#44).
 - 2026-11-27: Production deployment ready on `feat/deploy-production` (base `feat/M09c-explorer`; merges #43 run dashboard and #36 school). All planned MVP modules built; open PRs #6 → #44.

@@ -166,6 +166,8 @@ def _ask(
     result = gateway.generate(TASK, request, CaseBatch)
     if result.status == "budget_exceeded":
         raise DesignerError("Monthly model budget reached")
+    if result.status == "unavailable":
+        raise DesignerError(f"Model unavailable: {result.detail}")
     if result.status != "ok" or result.output is None:
         log.warning("designer call failed for %s: %s %s", journey, result.status, result.detail)
         return []

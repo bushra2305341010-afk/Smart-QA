@@ -23,7 +23,7 @@ from apps.workers.analyst import handle_understand_job, windows
 from apps.workers.gateway import gateway_factory
 from apps.workers.ingest import handle_ingest_job
 from packages.model_gateway.factory import LOCAL_PRICES
-from packages.model_gateway.local_adapter import LocalProvider
+from packages.model_gateway.local_adapter import LocalModelError, LocalProvider
 from tests.api.conftest import PASSWORD
 from tests.model_gateway.fakes import FakeProvider, ok
 
@@ -236,6 +236,23 @@ def test_understand_failures(env, app) -> None:  # type: ignore[no-untyped-def]
     _understand(app, store, puid)
     audit = client.get(f"{V1}/projects/{pid}/audit?limit=200").json()["items"]
     assert audit[-1]["payload"]["reason"] == "Monthly model budget reached"
+
+    # A model server that cannot be reached fails the stage with the reason (no silent retries).
+    with project_session(app, puid) as s:
+        s.add(
+            PipelineState(
+                project_id=puid, stage="understand", status="queued", entered_at=datetime.now(UTC)
+            )
+        )
+        s.get_one(Project, puid).settings = {"budget_monthly_usd": 1000}
+    _understand(app, store, puid, LocalModelError("local model server unreachable: refused"))
+    audit = client.get(f"{V1}/projects/{pid}/audit?limit=200").json()["items"]
+    assert audit[-1]["payload"]["reason"] == (
+        "Model unavailable: local model server unreachable: refused"
+    )
+    current = client.get(f"{V1}/projects/{pid}/pipeline").json()["current"]
+    assert current["status"] == "failed"
+    assert current["reason"] == "Model unavailable: local model server unreachable: refused"
 
 
 def test_partial_model_failure_is_counted(env, app) -> None:  # type: ignore[no-untyped-def]

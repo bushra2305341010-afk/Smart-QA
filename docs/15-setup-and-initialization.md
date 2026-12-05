@@ -79,15 +79,34 @@ Generate secrets: `python -c "import secrets,base64;print(base64.b64encode(secre
 ## 6. Local development without Docker (faster loops)
 
 ```bash
+cp .env.example .env                     # then fill the model settings (below)
 docker compose up -d db redis s3        # infra only
 uv sync                                  # Python deps
-uv run alembic upgrade head              # needs MIGRATION_DATABASE_URL (see .env.example)
-uv run uvicorn apps.api.main:app --reload
-uv run celery -A apps.workers worker -Q q.understand,q.plan,q.design,q.judge,q.report -l info
-uv run python -m apps.orchestrator      # recovery + outbox relay (needs WORKER_DATABASE_URL, REDIS_URL)
-uv run python -m apps.runner --dev
-cd apps/web && pnpm i && pnpm gen:api && pnpm dev
+uv run alembic upgrade head              # needs MIGRATION_DATABASE_URL
+# one terminal each (all three are needed: without the worker, sources stay "pending"
+# and the pipeline never leaves "ingest · queued"):
+uv run uvicorn apps.api.main:app --reload --port 8000
+uv run python -m apps.workers            # ingest, understand, plan, design, judge, report (Redis Streams)
+uv run python -m apps.orchestrator       # recovery + outbox relay
+cd apps/web && pnpm i && pnpm dev        # http://127.0.0.1:5173
+# to run tests against your app, create a runner for the project (Runs screen / POST
+# /projects/{id}/runners), then:
+SAQ_API_URL=http://127.0.0.1:8000/api/v1 SAQ_RUNNER_TOKEN=saq_run_... SAQ_BROWSER_CHANNEL=chrome \
+  uv run python -m apps.runner
 ```
+
+Required in `.env` for the worker and orchestrator: `WORKER_DATABASE_URL`, `REDIS_URL`, `S3_ENDPOINT`,
+`S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` (local values in `.env.example`).
+
+**Model.** Either `ANTHROPIC_API_KEY` (+ `MODEL_PRICE_*`), or a local model:
+`SAQ_MODEL_POLICY=local-only`, `LOCAL_MODEL_URL=http://127.0.0.1:11434/v1`,
+`LOCAL_MODEL_NAME=qwen3:8b` with Ollama (`brew install ollama`, `ollama serve`, `ollama pull qwen3:8b`).
+Without a reachable model the Understand stage fails with "Model unavailable: …" and can be retried.
+
+**Isolation check.** The API, worker and orchestrator refuse to start if their database role is a
+superuser or has BYPASSRLS (projects would see each other's data). A volume created before ADR-011
+has that problem: `docker compose down -v`, `docker compose up -d db redis s3`,
+`uv run alembic upgrade head`.
 
 ## 7. Initialize a first project (demo)
 
@@ -118,6 +137,9 @@ make test-fast   # unit tests (Python + web)
 | Problem | Fix |
 |---|---|
 | Port 5432 busy | Stop local Postgres or change `DB_PORT` in `.env` |
+| Sources stay "pending", pipeline stuck at "ingest · queued" | The worker is not running: `uv run python -m apps.workers` |
+| "Database role ... BYPASSRLS" on start | Old local volume: `docker compose down -v`, then `docker compose up -d db redis s3` and `uv run alembic upgrade head` |
+| Understand failed: "Model unavailable" | Start Ollama (`ollama serve`) or set `ANTHROPIC_API_KEY`, then **Retry stage** |
 | Runner "unregistered" | `docker compose logs runner`; re-run `saq runner create --env local --dev` |
 | `ANTHROPIC_API_KEY` missing | Set it or switch project to local model |
 | Playwright browser missing (non-Docker) | `uv run playwright install chromium` |

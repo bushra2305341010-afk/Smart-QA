@@ -10,7 +10,7 @@ import threading
 
 import redis
 
-from apps.api.db.session import make_engine, make_session_factory
+from apps.api.db.session import assert_rls_enforced, make_engine, make_session_factory
 from apps.api.settings import check_production, get_settings
 from apps.api.storage import S3ObjectStore
 from apps.api.trackers import tracker_factory
@@ -33,7 +33,9 @@ def main() -> None:  # pragma: no cover - process wiring; parts are tested separ
     logging.basicConfig(level=settings.log_level.upper())
     if not (settings.worker_database_url and settings.redis_url and settings.s3_endpoint):
         raise SystemExit("Set WORKER_DATABASE_URL, REDIS_URL and S3_ENDPOINT")
-    factory = make_session_factory(make_engine(settings.worker_database_url))
+    engine = make_engine(settings.worker_database_url)
+    assert_rls_enforced(engine)
+    factory = make_session_factory(engine)
     store = S3ObjectStore.from_settings(
         settings.s3_endpoint,
         settings.s3_bucket,

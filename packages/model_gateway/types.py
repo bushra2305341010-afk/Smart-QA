@@ -9,7 +9,15 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
-GatewayStatus = Literal["ok", "invalid", "refused", "truncated", "budget_exceeded"]
+GatewayStatus = Literal["ok", "invalid", "refused", "truncated", "budget_exceeded", "unavailable"]
+
+
+class ProviderError(Exception):
+    """The model provider could not answer (server down, network, API error).
+
+    The gateway turns it into status `unavailable` with the reason, so a stage can fail visibly
+    instead of a worker retrying a dead endpoint forever.
+    """
 
 
 class TaskSpec(BaseModel):
